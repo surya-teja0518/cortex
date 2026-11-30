@@ -9,6 +9,7 @@ from sqlalchemy import select
 
 from cortex.db.schema import ReplyAlertRow
 from cortex.notify.digest import safe, send_text
+from cortex.sources.gmail_inbox import ACTION_CUES, GmailError
 
 
 def open_replies(session, user_id: str) -> list[ReplyAlertRow]:
@@ -53,3 +54,24 @@ def mark_done(session, user_id: str, alert_id: int) -> bool:
     row.done_at = datetime.now(UTC).replace(tzinfo=None)
     session.commit()
     return True
+
+
+def close_replied(session, user_id: str, client, *, dry_run: bool = False) -> int:
+    """Close open alerts he has already answered (ported from PR #57): his Sent mail has something after the
+    email, in its thread or to its sender. Action cues (test / interview / form) stay until he marks them Done.
+    A failed check leaves the alert open. Returns how many were (or, dry run, would be) closed."""
+    closed = 0
+    for r in open_replies(session, user_id):
+        if r.cue in ACTION_CUES:
+            continue
+        try:
+            answered = client.replied_after(r.message_id)
+        except GmailError:
+            continue
+        if answered:
+            closed += 1
+            if not dry_run:
+                r.done_at = datetime.now(UTC).replace(tzinfo=None)
+    if not dry_run:
+        session.commit()
+    return closed

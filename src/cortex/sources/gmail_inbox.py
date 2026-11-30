@@ -93,6 +93,20 @@ _REPLY = [(label, re.compile(p, re.IGNORECASE)) for label, p in REPLY_CUES]
 _BULK = re.compile(r"(jobalerts|jobs-listings|job-?alerts?@|alerts@|newsletter|digest|marketing|"
                    r"notifications?@(linkedin|naukri|indeed|glassdoor)|@e\.|@email\.|@mail\.(linkedin|naukri))", re.IGNORECASE)
 _DOMAIN = re.compile(r"@([a-z0-9.-]+\.[a-z]{2,})>?\s*$", re.IGNORECASE)
+# "You moved to the next step. No action is required." (ported from PR #57): status notices, not asks
+_NO_ACTION = re.compile(r"no (further )?action (is |will be )?(required|needed)|no need to (reply|respond)|"
+                        r"(do not|don't|please do not) (reply|respond) to this (e-?mail|message)", re.IGNORECASE)
+# Cues that want him to DO something (take a test, attend, fill a form): a reply email doesn't settle them, so
+# they stay open until he marks them Done. Every other cue closes itself once his Sent mail shows a reply.
+# CORTEX's own alert/digest emails (sent to himself): they LIST the cues, so reading them back flagged them again
+# and every alert caused the next one (2026-11-24..30, 20 self-alerts). SENT label + this subject guard.
+_OWN = re.compile(r"^\s*CORTEX(:| \d{4}-\d{2}-\d{2}:)")
+# "notice period" also appears in bank statements ("notice period for reporting a defaulter", ICICI 2026-11-26):
+# the CTC / notice cue needs job words in the same email.
+_JOB_CONTEXT = re.compile(r"\b(role|position|opportunit|opening|candida|interview|job|hiring|recruit|profile|resume|offer)",
+                          re.IGNORECASE)
+ACTION_CUES = {"assessment / interview link", "interview scheduled", "asks for details / a form"}
+_ADDR = re.compile(r"<?([A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(\.[A-Za-z0-9-]{1,63}){0,5}\.[A-Za-z]{2,24})>?\s*$")
 
 
 def sender_domain(sender: str) -> str:
@@ -103,12 +117,16 @@ def sender_domain(sender: str) -> str:
 
 def needs_reply(mail: "Mail") -> str | None:   # quoted: Mail is defined below (3.12 evaluates annotations)
     """Label of the first reply cue, or None. Rejections, job alerts and bulk mail never need a reply."""
+    if mail.from_me or _OWN.match(mail.subject):   # his own mail, incl. CORTEX's alert/digest to himself
+        return None
     if mail.bulk or any(s in mail.sender.lower() for s in SKIP_SENDERS) or _BULK.search(mail.sender):
         return None                       # List-Unsubscribe = bulk/marketing: no real recruiter mail had it (2026-11-24)
     text = f"{mail.subject}\n{mail.text}"
-    if classify(text)[0] == "rejected":
+    if classify(text)[0] == "rejected" or _NO_ACTION.search(text):
         return None
     labels = [label for label, rx in _REPLY if rx.search(text)]
+    if not _JOB_CONTEXT.search(text):
+        labels = [lb for lb in labels if lb != "asks CTC / notice period"]
     if sender_domain(mail.sender).endswith(_JOB_BOARDS):
         labels = [lb for lb in labels if lb not in _WEAK]
     return labels[0] if labels else None
@@ -125,6 +143,7 @@ class Mail:
     subject: str
     text: str
     bulk: bool = False      # has a List-Unsubscribe header (newsletters, marketing, job-alert blasts)
+    from_me: bool = False   # SENT label: his own mail
 
 
 @dataclass
@@ -402,7 +421,33 @@ class GmailClient:
             raise GmailError("invalid message id")
         m = self._get(f"{API}/messages/{mid}", format="full")
         return Mail(mid, _header(m, "from"), sanitize_jd(_header(m, "subject"))[0][:300], _body_text(m.get("payload")),
-                    bulk=bool(_header(m, "list-unsubscribe")))
+                    bulk=bool(_header(m, "list-unsubscribe")), from_me="SENT" in (m.get("labelIds") or []))
+
+    def replied_after(self, mid: str) -> bool:
+        """Has Surya sent anything after this email, in its thread or to its sender? (ported from PR #57)
+        The sender's address is read again here and used only inside the Gmail search of his Sent mail:
+        never stored, printed or logged. Any doubt (no date, odd address) -> False: the alert stays open."""
+        if not _ID.match(mid):
+            raise GmailError("invalid message id")
+        m = self._get(f"{API}/messages/{mid}", format="metadata", metadataHeaders="From")
+        try:
+            at = int(m.get("internalDate") or 0)
+        except (TypeError, ValueError):
+            return False
+        if at <= 0:
+            return False
+        tid = str(m.get("threadId") or "")
+        if _ID.match(tid):
+            t = self._get(f"{API}/threads/{tid}", format="minimal")
+            for x in t.get("messages") or []:
+                if isinstance(x, dict) and "SENT" in (x.get("labelIds") or []) and str(x.get("internalDate", "")).isdigit() \
+                        and int(x["internalDate"]) > at:
+                    return True
+        addr = _ADDR.search(_header(m, "from"))
+        if not addr:
+            return False
+        data = self._get(f"{API}/messages", q=f"in:sent to:{addr.group(1)} after:{at // 1000}", maxResults=1)
+        return bool(data.get("messages"))
 
 
 # ---------- the step ----------

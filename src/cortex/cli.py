@@ -145,11 +145,13 @@ def cmd_gmail_auth(a, uid):
 def cmd_reply_check(a, uid):
     """Gmail scan + an immediate alert email for anything waiting on your reply (runs every 2 h in the cloud)."""
     from cortex.notify.digest import DigestError
-    from cortex.notify.reply_alert import open_replies, send_new_alerts
+    from cortex.notify.reply_alert import close_replied, open_replies, send_new_alerts
     from cortex.sources.gmail_inbox import GmailError, client_from_config, scan
     cfg, audit, ses = load_config(a.config), AuditLog(), _session()
     try:
-        r = scan(ses, cfg, uid, client_from_config(cfg), dry_run=a.dry_run, audit=audit)
+        client = client_from_config(cfg)
+        r = scan(ses, cfg, uid, client, dry_run=a.dry_run, audit=audit)
+        replied = close_replied(ses, uid, client, dry_run=a.dry_run)   # before alerting: no alert for answered mail
     except GmailError as e:
         raise SystemExit(f"reply check failed: {e}") from None
     try:
@@ -159,7 +161,8 @@ def cmd_reply_check(a, uid):
         raise SystemExit(f"alert not sent: {e}") from None
     waiting = len(open_replies(ses, uid))
     print(f"emails checked: {r.scanned}, new needing a reply: {len(r.reply_needed)}, "
-          f"{'would alert' if a.dry_run else 'alerted'}: {n}, still waiting (not marked done): {waiting}")
+          f"{'would alert' if a.dry_run else 'alerted'}: {n}, closed (you replied): {replied}, "
+          f"still waiting: {waiting}")
     if not _public_log():
         for dom, subj, cue in r.reply_needed:
             print(f"  {dom} | {subj}  ({cue})")
