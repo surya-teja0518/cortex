@@ -250,3 +250,131 @@ def test_list_unsubscribe_header_marks_mail_as_bulk():
     f = FakeGmail([msg])
     assert f.client().message("m0000009").bulk is True
     assert FakeGmail([gmail_message("m0000001", "Hi", "x")]).client().message("m0000001").bulk is False
+
+
+# ---------- ported from PR #57 (2026-12-01): auto-close once he replied; no-action notices; his own mail ----------
+
+@pytest.mark.parametrize("subject,body", [
+    ("Application update", "You moved to the next step: Screening. No action is required. Please share your availability."),
+    ("Interview reminder", "This is an automated message, please do not reply to this email. Confirm your availability."),
+])
+def test_no_action_notices_are_not_asks(subject, body):
+    assert needs_reply(mail(subject, body)) is None
+
+
+def test_his_own_mail_is_never_an_ask():
+    m = Mail("m0000001", "Surya <me@gmail.com>", "Re: role", "Please share your availability", from_me=True)
+    assert needs_reply(m) is None
+
+
+def test_sent_label_marks_mail_as_his_own():
+    msg = gmail_message("m0000001", "Re: role", "Please share your availability")
+    msg["labelIds"] = ["SENT"]
+    assert FakeGmail([msg]).client().message("m0000001").from_me is True
+
+
+ASK_MS = 1_764_000_000_000          # when the recruiter's email arrived (ms)
+
+
+class SentGmail:
+    """Fake Gmail for the reply check: the ask, its thread, and a search of his Sent mail."""
+    def __init__(self, thread_sent_at=None, sent_to=None, sender="Priya <priya.s@acme.com>"):
+        self.thread_sent_at, self.sent_to, self.sender, self.queries = thread_sent_at, sent_to or {}, sender, []
+
+    def handler(self, req):
+        import httpx
+        path = req.url.path
+        if path.endswith("/messages"):
+            q = req.url.params["q"]
+            self.queries.append(q)
+            to, after = q.split("to:")[1].split(" after:")
+            hit = to in self.sent_to and self.sent_to[to] // 1000 > int(after)
+            return httpx.Response(200, json={"messages": [{"id": "s0000001"}]} if hit else {})
+        if "/threads/" in path:
+            ms = [{"id": "m0000001", "labelIds": ["INBOX"], "internalDate": str(ASK_MS)}]
+            if self.thread_sent_at:
+                ms.append({"id": "s0000002", "labelIds": ["SENT"], "internalDate": str(self.thread_sent_at)})
+            return httpx.Response(200, json={"messages": ms})
+        return httpx.Response(200, json={"id": "m0000001", "threadId": "t0000001", "internalDate": str(ASK_MS),
+                                         "payload": {"headers": [{"name": "From", "value": self.sender}]}})
+
+    def client(self):
+        import httpx
+
+        from cortex.sources.gmail_inbox import GmailClient
+        return GmailClient("tok", client=httpx.Client(transport=httpx.MockTransport(self.handler)))
+
+
+def alert(ses, cue="asks your availability", mid="m0000001"):
+    ses.add(ReplyAlertRow(user_id="u1", message_id=mid, sender_domain="acme.com", subject="Role", cue=cue))
+    ses.commit()
+
+
+def test_reply_in_the_thread_closes_the_alert(ses):
+    from cortex.notify.reply_alert import close_replied
+    alert(ses)
+    assert close_replied(ses, "u1", SentGmail().client()) == 0 and len(open_replies(ses, "u1")) == 1
+    assert close_replied(ses, "u1", SentGmail(thread_sent_at=ASK_MS + 60_000).client()) == 1
+    assert open_replies(ses, "u1") == []
+
+
+def test_mail_sent_before_the_ask_does_not_count(ses):
+    from cortex.notify.reply_alert import close_replied
+    alert(ses)
+    g = SentGmail(thread_sent_at=ASK_MS - 60_000, sent_to={"priya.s@acme.com": ASK_MS - 60_000})
+    assert close_replied(ses, "u1", g.client()) == 0
+
+
+def test_reply_to_the_sender_outside_the_thread_closes_it_and_the_address_is_not_stored(ses):
+    from cortex.notify.reply_alert import close_replied
+    alert(ses)
+    g = SentGmail(sent_to={"priya.s@acme.com": ASK_MS + 3_600_000})
+    assert close_replied(ses, "u1", g.client()) == 1
+    assert g.queries == [f"in:sent to:priya.s@acme.com after:{ASK_MS // 1000}"]
+    row = ses.scalars(select(ReplyAlertRow)).one()
+    assert "priya" not in " ".join(str(getattr(row, c.name)) for c in ReplyAlertRow.__table__.columns)
+
+
+def test_odd_sender_address_is_never_put_into_a_search(ses):
+    from cortex.notify.reply_alert import close_replied
+    alert(ses)
+    g = SentGmail(sender='"x" <a@b.com OR in:inbox>')
+    assert close_replied(ses, "u1", g.client()) == 0 and g.queries == []
+
+
+def test_action_cues_stay_until_done_and_dry_run_changes_nothing(ses):
+    from cortex.notify.reply_alert import close_replied
+    alert(ses, cue="assessment / interview link")
+    alert(ses, mid="m0000009")
+    g = SentGmail(thread_sent_at=ASK_MS + 60_000)
+    assert close_replied(ses, "u1", g.client(), dry_run=True) == 1 and len(open_replies(ses, "u1")) == 2
+    assert close_replied(ses, "u1", g.client()) == 1
+    assert [r.cue for r in open_replies(ses, "u1")] == ["assessment / interview link"]
+
+
+def test_a_failed_check_leaves_the_alert_open(ses):
+    import httpx
+
+    from cortex.notify.reply_alert import close_replied
+    from cortex.sources.gmail_inbox import GmailClient
+    alert(ses)
+    c = GmailClient("tok", client=httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(500))))
+    assert close_replied(ses, "u1", c) == 0 and len(open_replies(ses, "u1")) == 1
+
+
+@pytest.mark.parametrize("subject", ["CORTEX: 2 emails waiting for your reply",
+                                     "CORTEX 2026-11-27: 10 WAITING FOR YOUR REPLY, 0 new (0 P0/P1)"])
+def test_cortex_own_alert_and_digest_never_alert_again(subject, ses):
+    # the live loop of 2026-11-24..30: the alert lists the cue label, reading it back flagged it again
+    rows = [ReplyAlertRow(user_id="u1", message_id="m0000001", sender_domain="acme.com", subject="Role",
+                          cue="asks CTC / notice period", found_at=datetime.now(UTC))]
+    _, body = render(rows, datetime.now(UTC))
+    assert needs_reply(mail(subject, body, sender="me <me@gmail.com>")) is None
+
+
+def test_bank_statement_notice_period_is_not_an_ask():
+    assert needs_reply(mail("Credit Card Statement for October",
+                            "The notice period for reporting a defaulter is 7 days. Please reply with queries.",
+                            sender="Bank <statements@bank.example>")) == "asks you to reply"
+    assert needs_reply(mail("Credit Card Statement", "The notice period for reporting a defaulter is 7 days.",
+                            sender="Bank <statements@bank.example>")) is None
