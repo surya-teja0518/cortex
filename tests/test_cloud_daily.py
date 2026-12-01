@@ -163,6 +163,7 @@ def test_cli_once_per_day_skips_second_slot_but_manual_runs_always(tmp_path, mon
     monkeypatch.setenv("GMAIL_APP_PASSWORD", "x")
     monkeypatch.chdir(tmp_path)
     cfg = yaml.safe_load((Path(__file__).parent.parent / "config.yaml").read_text())
+    cfg["daily"].pop("guard_counts_from", None)   # clock-independent; the cutoff has its own test
     cfg["digest"] = {**cfg.get("digest", {}), "send_when_empty": False}
     cfg["sources"] = {"ats": {"boards": []}}
     (tmp_path / "config.yaml").write_text(yaml.safe_dump(cfg))
@@ -201,3 +202,21 @@ def test_workflow_slots_use_the_guard_and_manual_runs_do_not():
     inputs = wf.get("on", wf.get(True))["workflow_dispatch"]["inputs"]
     assert inputs["once_per_day"]["type"] == "boolean" and inputs["once_per_day"]["default"] is False
     assert wf["concurrency"]["cancel-in-progress"] is False          # overlapping slots queue, never run together
+
+
+def test_early_morning_run_does_not_block_the_run_after_the_scrape(tmp_path):
+    # 2026-12-02: GitHub's late slots finished at 04:00-06:30 IST and marked the day done before the
+    # 10:00/10:20 Apify scrapes, so the 10:45 trigger would skip on scrape days.
+    from datetime import date, datetime
+
+    from cortex.daily import already_done
+    from cortex.db.schema import DailyRunRow, get_session
+    ses = get_session(f"sqlite:///{tmp_path}/g.db")
+    d = date(2026, 12, 4)
+    ses.add(DailyRunRow(user_id="u1", day=d, ok=1, finished_at=datetime(2026, 12, 3, 23, 0)))   # 04:30 IST
+    ses.commit()
+    assert "already finished" in already_done(ses, "u1", d)                      # old behaviour
+    assert already_done(ses, "u1", d, counts_from="10:30") is None              # the 10:45 trigger runs
+    ses.add(DailyRunRow(user_id="u1", day=d, ok=1, finished_at=datetime(2026, 12, 4, 5, 30)))   # 11:00 IST
+    ses.commit()
+    assert "already finished" in already_done(ses, "u1", d, counts_from="10:30")  # later slots skip

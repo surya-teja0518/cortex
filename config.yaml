@@ -125,6 +125,7 @@ daily:
   minute: 7
   score_limit: 100   # LLM calls per run (Groq free tier: ~500 scoring calls/day)
   timezone: Asia/Kolkata   # the day `cortex daily --once-per-day` counts in (GitHub's runner is on UTC)
+  guard_counts_from: "10:30"   # only runs finishing after the Tue/Fri 10:00/10:20 scrapes mark the day done
 
 # Email digest to your own GMAIL_ADDRESS (.env). Counts + company/title only; no links; never resume content.
 digest:
