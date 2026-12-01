@@ -129,5 +129,6 @@ daily:
 
 # Email digest to your own GMAIL_ADDRESS (.env). Counts + company/title only; no links; never resume content.
 digest:
-  top_n: 15
+  top_n: 30          # jobs shown in full detail (Gmail clips a mail only past ~100 KB)
+  dashboard_url: https://cortex-surya.vercel.app   # the ONLY link a digest may carry (+ ?job=<id>)
   send_when_empty: false

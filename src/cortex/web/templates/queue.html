@@ -33,7 +33,7 @@
 {% if not rows %}<p class="empty">Nothing in the queue. New jobs arrive with the next daily run.</p>{% endif %}
 <ul class="cards">
 {% for r in rows %}
-  <li class="card job" id="job-{{ r.id }}">
+  <li class="card job{% if focus and r.id == focus %} focus{% endif %}" id="job-{{ r.id }}">
     <div class="head">
       <div>
         <div class="company">{{ r.company }}</div>
@@ -47,6 +47,7 @@
       {% if r.posted %}<span>{{ r.posted }}</span>{% endif %}
       {% if r.fit is not none %}<span>fit {{ r.fit }}</span>{% endif %}
       <span>{{ r.source }}</span>
+      <span>#{{ r.id }}</span>
       {% if r.flagged %}<span class="warn">flagged: check the posting</span>{% endif %}
     </div>
     <div class="actions">
