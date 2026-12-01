@@ -185,7 +185,7 @@ def create_app(settings: Settings, *, session_factory: Callable | None = None, c
     # ---------- queue ----------
 
     @app.get("/", response_class=HTMLResponse)
-    def queue(request: Request, track: str = "", show: int = 50):
+    def queue(request: Request, track: str = "", show: int = 50, job: int = 0):
         cfg = load_config()
         tracks = [track] if track in ("data", "database", "ai") else None
         from cortex.notify.reply_alert import open_replies
@@ -195,8 +195,10 @@ def create_app(settings: Settings, *, session_factory: Callable | None = None, c
             replies = [{"id": r.id, "who": r.company or r.sender_domain, "subject": r.subject, "cue": r.cue,
                         "found": r.found_at} for r in open_replies(ses, s.user_id)]
         show = max(10, min(int(show), 500))
+        if job:                     # from a digest link: that one job on top, the rest after it
+            rows = [r for r in rows if r["id"] == job] + [r for r in rows if r["id"] != job]
         return page(request, "queue.html", rows=rows[:show], total=len(rows), track=track, show=show,
-                    replies=replies)
+                    replies=replies, focus=job)
 
     @app.post("/replies/{alert_id}/done", response_class=HTMLResponse)
     def reply_done(alert_id: int):

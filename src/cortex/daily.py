@@ -116,13 +116,25 @@ def local_today(cfg: dict, now=None):
     return (now or datetime.now(UTC)).astimezone(tz).date()
 
 
-def already_done(session, user_id: str, day) -> str | None:
+def already_done(session, user_id: str, day, *, counts_from: str | None = None,
+                 timezone: str = "Asia/Kolkata") -> str | None:
     """Why today's scheduled run can be skipped, or None to run. Guard for the extra schedule slots
-    (GitHub delays or drops scheduled runs: one slot came 8.5 h late, another never came, 2026-11-19/20)."""
+    (GitHub delays or drops scheduled runs: one slot came 8.5 h late, another never came, 2026-11-19/20).
+    counts_from ("HH:MM", local): runs that finished earlier that day don't count. GitHub's late slots finished
+    at 04:00-06:30 IST and marked the day done BEFORE the 10:00/10:20 Apify scrapes, so on Tue/Fri the 10:45
+    trigger would have skipped and the scraped jobs waited a day (found 2026-12-02)."""
+    from datetime import UTC, time
+    from zoneinfo import ZoneInfo
+
     from sqlalchemy import select
 
     from cortex.db.schema import DailyRunRow
     runs = list(session.scalars(select(DailyRunRow).where(DailyRunRow.user_id == user_id, DailyRunRow.day == day)))
+    if counts_from:
+        hh, mm = (int(x) for x in counts_from.split(":"))
+        tz = ZoneInfo(timezone)
+        runs = [r for r in runs
+                if r.finished_at.replace(tzinfo=r.finished_at.tzinfo or UTC).astimezone(tz).time() >= time(hh, mm)]
     if any(r.ok for r in runs):
         return "today's run already finished"
     if len(runs) >= MAX_ATTEMPTS:

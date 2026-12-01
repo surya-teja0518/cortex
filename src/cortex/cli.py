@@ -421,7 +421,9 @@ def cmd_daily(a, uid):
     from cortex.daily import already_done, local_today, record_run
     day = local_today(cfg)
     if a.once_per_day and not dry:
-        why = already_done(ses, uid, day)
+        dcfg = cfg.get("daily") or {}
+        why = already_done(ses, uid, day, counts_from=dcfg.get("guard_counts_from"),
+                           timezone=dcfg.get("timezone", "Asia/Kolkata"))
         if why:
             print(f"cortex daily: skipped ({why})")
             return

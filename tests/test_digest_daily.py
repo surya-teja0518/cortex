@@ -161,7 +161,7 @@ def test_digest_lists_pending_ready_followups_without_resume_content(ses):
     ses.commit()
     text = render(build_digest(ses, "u1", TODAY))
     assert "WAITING FOR YOUR APPROVAL (dashboard): 1" in text and "Pend" in text
-    assert "FOLLOW-UPS DUE: 1" in text and "14d quiet" in text
+    assert "FOLLOW-UPS DUE: 1 " in text and "14 days quiet" in text
     assert "SECRET RESUME TEXT" not in text
 
 
