@@ -220,3 +220,13 @@ def test_early_morning_run_does_not_block_the_run_after_the_scrape(tmp_path):
     ses.add(DailyRunRow(user_id="u1", day=d, ok=1, finished_at=datetime(2026, 12, 4, 5, 30)))   # 11:00 IST
     ses.commit()
     assert "already finished" in already_done(ses, "u1", d, counts_from="10:30")  # later slots skip
+
+
+def test_keepalive_job_has_no_secrets_and_only_actions_write():
+    # GitHub disables scheduled workflows after 60 quiet days; reply-check.yml is schedule-only.
+    wf = yaml.safe_load((Path(__file__).parent.parent / ".github/workflows/daily.yml").read_text())
+    ka = wf["jobs"]["keepalive"]
+    assert ka["permissions"] == {"actions": "write"} and ka["if"] == "github.repository == 'surya-teja0518/cortex'"
+    text = yaml.safe_dump(ka)
+    assert "secrets." not in text and "reply-check.yml" in text and "gh workflow enable" in text
+    assert wf["permissions"] == {"contents": "read"}          # the data job keeps read-only
