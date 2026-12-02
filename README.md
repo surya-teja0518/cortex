@@ -87,7 +87,7 @@ p = 0.031; 95% CI −0.4 to +23.7, wide at this sample size). Method, confidence
   Fixed by ignoring Gmail's `SENT` label and CORTEX's own subjects.
 
 ## Tests
-552 tests (pytest). CI runs them on every PR on Linux with SQLite, Linux with a real Postgres 17, and Windows.
+551 tests (pytest). CI runs them on every PR on Linux with SQLite, Linux with a real Postgres 17, and Windows.
 LLM and HTTP calls are mocked in CI; live providers are exercised from the developer's machine.
 
 ## Run it yourself
