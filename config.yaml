@@ -28,6 +28,13 @@ sources:
     # - {ats: greenhouse, board: databricks, company: Databricks}
     # - {ats: lever, board: <slug>, company: <Name>}
     # - {ats: ashby, board: <slug>, company: <Name>}
+    # Workday careers sites (sources/workday.py): from the careers URL <tenant>.<host>.myworkdayjobs.com/<site>
+    # - {ats: workday, tenant: nvidia, host: wd5, site: NVIDIAExternalCareerSite, company: NVIDIA}
+    workday:
+      searches: ["data engineer India", "database India"]   # Workday search text; India keeps results local
+      delay_seconds: 4    # between requests to one site (Workday sends 429 after ~6 fast requests)
+      max_pages: 2        # 20 postings per page, per search
+      max_details: 15     # new postings whose description is fetched, per site per run
     filters:   # word-boundary, case-insensitive; a posting must match a title_include AND a location
                # (also used by sources.apify unless it sets its own filters)
       title_include: [data, database, dba, sql, etl, analytics engineer, ml, machine learning, ai, mlops, platform engineer,

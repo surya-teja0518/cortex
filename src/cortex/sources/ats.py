@@ -38,7 +38,7 @@ from cortex.core.scoring import score_job
 from cortex.db.schema import JobRow
 from cortex.sources.synapse_import import refresh_dups
 
-ATS = ("greenhouse", "lever", "ashby")
+ATS = ("greenhouse", "lever", "ashby")      # + "workday" (sources/workday.py: search + detail, not one GET)
 _SLUG = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,63}$")
 MAX_BYTES = 15_000_000
 TIMEOUT = 30.0
@@ -295,6 +295,9 @@ class JobIndex:
     def add(self, row: JobRow) -> None:
         self._rows[(row.source, row.external_id)] = row
 
+    def rows_for(self, source: str, prefix: str) -> list[JobRow]:
+        return [r for (src, ext), r in self._rows.items() if src == source and ext.startswith(prefix)]
+
 
 def upsert(session, vals: dict, *, own_prefix: str, dry_run: bool, index: JobIndex | None = None) -> str:
     """Insert, or update a row this source created ('updated'). A row another importer created (e.g. the same
@@ -346,7 +349,8 @@ def close_missing(session, user_id: str, ats: str, board: str, live_ids: set[str
 
 def fetch_all(session, cfg: dict, user_id: str, *, client: httpx.Client | None = None,
               limiter: RateLimiter | NoLimit | None = None, audit: AuditLog | None = None,
-              only: str | None = None, dry_run: bool = False, today: date | None = None) -> list[BoardResult]:
+              only: str | None = None, dry_run: bool = False, today: date | None = None,
+              wd_sleep=None) -> list[BoardResult]:
     """Fetch every configured board (or only 'ats:board'), keep relevant postings, upsert, re-run dedupe."""
     scfg = (cfg.get("sources") or {}).get("ats") or {}
     boards = scfg.get("boards") or []
@@ -359,14 +363,27 @@ def fetch_all(session, cfg: dict, user_id: str, *, client: httpx.Client | None =
     index = JobIndex(session, user_id)
     try:
         for b in boards:
-            ats, board = str(b.get("ats", "")).lower(), str(b.get("board", "")).lower()
+            ats = str(b.get("ats", "")).lower()
+            board = str(b.get("tenant" if ats == "workday" else "board", "")).lower()
             if only and only.lower() != f"{ats}:{board}":
                 continue
             res = BoardResult(ats, board, _clean(str(b.get("company") or board), 256))
             results.append(res)
+            complete, live = True, None
             try:
                 limiter.wait()
-                postings = fetch_board(client, ats, board)
+                if ats == "workday":
+                    from cortex.sources.workday import fetch_site
+                    wcfg = scfg.get("workday") or {}
+                    known = {r.external_id.split(":", 1)[1] for r in index.rows_for("workday", f"{board}:")}
+                    postings, live, complete = fetch_site(
+                        client, board, str(b.get("host", "")).lower(), str(b.get("site", "")),
+                        searches=wcfg.get("searches") or ["data engineer India", "database India"], filters=filters,
+                        known=known, today=today, delay=float(wcfg.get("delay_seconds", 4)),
+                        max_pages=int(wcfg.get("max_pages", 2)), max_details=int(wcfg.get("max_details", 15)),
+                        **({"sleep": wd_sleep} if wd_sleep else {}))
+                else:
+                    postings = fetch_board(client, ats, board)
             except (FetchError, ValueError) as e:
                 res.error = str(e)
                 if audit:
@@ -390,9 +407,9 @@ def fetch_all(session, cfg: dict, user_id: str, *, client: httpx.Client | None =
                     res.new_jobs.append((vals["title"], vals["location"], vals["band"]))
                 else:
                     res.updated += 1
-            if postings:   # an empty board is more likely a glitch than every job closing at once: close nothing
-                res.closed = close_missing(session, user_id, ats, board, {p.external_id for p in postings}, today,
-                                           dry_run=dry_run)
+            live = live if live is not None else {p.external_id for p in postings}
+            if live and complete:   # an empty board is more likely a glitch than every job closing at once
+                res.closed = close_missing(session, user_id, ats, board, live, today, dry_run=dry_run)
             if audit:
                 audit.log("ats_source", "fetch", user_id=user_id, ats=ats, board=board, fetched=res.fetched,
                           kept=res.kept, inserted=res.inserted, updated=res.updated, closed=res.closed,

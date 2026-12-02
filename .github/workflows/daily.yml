@@ -34,7 +34,7 @@ jobs:
   daily:
     if: github.repository == 'surya-teja0518/cortex'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45   # Workday careers sites are fetched slowly on purpose (>= 4 s between requests)
     env:
       CORTEX_PUBLIC_LOG: "1"
       CORTEX_DB_URL: ${{ secrets.CORTEX_DB_URL }}
