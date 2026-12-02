@@ -378,3 +378,19 @@ def test_bank_statement_notice_period_is_not_an_ask():
                             sender="Bank <statements@bank.example>")) == "asks you to reply"
     assert needs_reply(mail("Credit Card Statement", "The notice period for reporting a defaulter is 7 days.",
                             sender="Bank <statements@bank.example>")) is None
+
+
+def test_ats_assessment_email_with_unsubscribe_header_is_caught():
+    # 2026-12-02: Accenture's Workday sent the assessment link (valid 72 h) with a List-Unsubscribe header;
+    # the bulk rule skipped it.
+    m = Mail("m0000001", "Accenture <accenture@myworkday.com>", "Next Steps for your Accenture application",
+             "Congratulations! Please complete the online assessment within 72 hours.", bulk=True)
+    assert needs_reply(m) == "assessment / interview link"
+
+
+@pytest.mark.parametrize("sender,subject,body", [
+    ("Acme Careers <news@acme.com>", "Our newsletter", "Please reply with your feedback. We look forward to hearing from you."),
+    ("Naukri <jobs@naukri.com>", "Jobs for you", "Complete the assessment to stand out to recruiters."),
+])
+def test_bulk_mail_without_an_action_or_from_a_job_board_stays_ignored(sender, subject, body):
+    assert needs_reply(Mail("m0000001", sender, subject, body, bulk=True)) is None
