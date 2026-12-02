@@ -57,6 +57,7 @@ class DigestLine:
     source: str = ""
     reasons: list[str] = field(default_factory=list)
     red_flags: list[str] = field(default_factory=list)
+    apply: str = ""          # 'company site' | 'Easy Apply' | 'company site (direct link in dashboard)'
 
 
 def dashboard_url(cfg: dict | None) -> str:
@@ -122,16 +123,22 @@ def build_digest(session, user_id: str, today: date, *, top_n: int = 30, followu
     llm = latest_llm_scores(session, user_id, [r.id for r in live])
     fits = {f.job_id: f.score for f in session.scalars(select(SkillFitRow).where(
         SkillFitRow.user_id == user_id, SkillFitRow.job_id.in_([r.id for r in live])))} if live else {}
+    from cortex.sources.careers import channels_for
+    chans = channels_for(session, user_id, live)
     lines = []
     for r in live:
         o = llm.get(r.id)
+        c = chans.get(r.id) or {}
+        apply = ("company site (direct link in dashboard)" if c.get("careers_url") and r.source in ("linkedin", "naukri")
+                 else c.get("apply") or "")
         is_llm = o is not None and o.source == "llm"
         lines.append(DigestLine(r.id, safe(r.company, 40), safe(r.title), o.band if o else r.band,
                                 o.score if o else r.score, o is not None,
                                 location=safe(r.location, 50), posted=r.posted or r.date_added, yoe=_yoe(r),
                                 resume=_resume_for(r), fit=fits.get(r.id), source=safe(r.source, 20),
                                 reasons=[safe(x, 140) for x in (o.reasons if is_llm else [])[:3]],
-                                red_flags=[safe(x, 120) for x in (o.red_flags if is_llm else [])[:2]]))
+                                red_flags=[safe(x, 120) for x in (o.red_flags if is_llm else [])[:2]],
+                                apply=apply))
         d.by_source[safe(r.source, 20)] = d.by_source.get(safe(r.source, 20), 0) + 1
     d.new_total = len(live)
     for ln in lines:
@@ -174,7 +181,8 @@ def _job_block(ln: DigestLine, d: Digest) -> list[str]:
     meta = [x for x in (ln.location, _age(ln.posted, d.day), f"asks {ln.yoe}" if ln.yoe else "", ln.source) if x]
     if meta:
         out.append("      " + " · ".join(meta))
-    send_ = [f"send: {ln.resume} resume" if ln.resume else "", f"skill fit {ln.fit}%" if ln.fit is not None else ""]
+    send_ = [f"send: {ln.resume} resume" if ln.resume else "", f"skill fit {ln.fit}%" if ln.fit is not None else "",
+             f"apply: {ln.apply}" if ln.apply else ""]
     if any(send_):
         out.append("      " + " · ".join(x for x in send_ if x))
     if ln.reasons:

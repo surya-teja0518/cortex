@@ -43,6 +43,13 @@ sources:
       locations: [india, hyderabad, bengaluru, bangalore, pune, chennai, mumbai, gurgaon, gurugram, noida, delhi]
   # SYNAPSE's own Apify runs: `cortex pull` reads their datasets (READ ONLY; never starts a run).
   # Needs APIFY_TOKEN in .env. Jobs already imported from the sheet merge (same source + job id).
+  careers:              # discover on LinkedIn/Naukri, apply on the company's own site (sources/careers.py)
+    enabled: true
+    lookback_days: 14     # companies seen in the feed this recently
+    min_postings: 2       # ... at least this often
+    max_probes: 15        # companies probed per run (Greenhouse / Lever / Ashby public APIs, GET only)
+    easy_apply_penalty: 5 # queue rank points off for LinkedIn Easy Apply postings
+    workday_sites: []     # Workday names can't be guessed: {company, tenant, host, site} entries, checked by hand
   apify:
     since_days: 8        # runs started in the last N days (SYNAPSE runs Tue + Fri)
     max_runs: 20         # per actor: 2 batches of 9 LinkedIn runs fit in the 8-day window (was 10: one missed day could hide a batch)

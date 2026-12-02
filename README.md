@@ -26,6 +26,9 @@ Apify scrapes (Mon/Wed/Fri 10:00 + 10:20 IST)  ──►  cron-job.org, 10:45 IS
 - **Reply alerts:** a read-only Gmail scan flags emails that wait on my answer (CTC / notice period,
   availability, assessment links, recruiter outreach) and alerts me at once. Added after I lost two interview
   processes to unanswered emails. An alert closes itself when my Sent mail shows a reply.
+- **Find on LinkedIn, apply on the company's site:** LinkedIn/Naukri find the jobs (hundreds of companies a
+  week); CORTEX links each one to the same posting on the company's own careers site when it can, ranks Easy
+  Apply lower, and reports the response rate per channel from my own applications.
 - **Tracker:** applied → shortlisted → interview → offer / rejected / no response, append-only history with
   undo; clear rejection / interview emails are recorded automatically, ambiguous ones become "check yourself".
 
@@ -84,7 +87,7 @@ p = 0.031; 95% CI −0.4 to +23.7, wide at this sample size). Method, confidence
   Fixed by ignoring Gmail's `SENT` label and CORTEX's own subjects.
 
 ## Tests
-526 tests (pytest). CI runs them on every PR on Linux with SQLite, Linux with a real Postgres 17, and Windows.
+552 tests (pytest). CI runs them on every PR on Linux with SQLite, Linux with a real Postgres 17, and Windows.
 LLM and HTTP calls are mocked in CI; live providers are exercised from the developer's machine.
 
 ## Run it yourself
@@ -116,6 +119,8 @@ The full command list is in `cortex --help`. Hosting: `api/index.py` + `vercel.j
 - **Company careers sites:** Workday sites (checked live on NVIDIA, Salesforce, Intel, Target, Morgan Stanley,
   Adobe) are read through their public job-search JSON; the Greenhouse / Lever / Ashby source is tested against
   vendor-documented fixtures only. Workday throttles quickly, so fetching is deliberately slow.
+- **Careers-site discovery finds few boards:** most large India employers use Workday (site names can't be
+  guessed safely, so they're added by hand) or their own portals with no public feed.
 - **Rough negatives:** most come from jobs I turned down for experience, so AUC numbers are rough (see EVALUATION.md).
 
 ## For AI coding agents

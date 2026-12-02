@@ -89,7 +89,9 @@ def parse_linkedin(item) -> tuple[Posting, str] | None:
     desc = _s(item.get("description")) or html_to_text(_s(item.get("descriptionHtml")))
     return (Posting(_s(item["id"]), _t(item["title"]), _t(item.get("location")), _s(item.get("url")), desc,
                     _date(item.get("postedDate")), applicants=parse_applicants(item.get("applicationsCount")),
-                    comp=_s(item.get("salary")) or None), _t(item.get("companyName")))
+                    comp=_s(item.get("salary")) or None,
+                    apply_type=_s(item.get("applyType")).upper() if _s(item.get("applyType")).upper()
+                    in ("EXTERNAL", "EASY_APPLY") else None), _t(item.get("companyName")))
 
 
 # full URL (rows seen 2026-11-08) or the bare slug 'infosys-jobs-careers-11244' (rows seen 2026-11-19: 147 of 150
@@ -217,6 +219,7 @@ def pull_all(session, cfg: dict, user_id: str, *, client: ApifyClient | None = N
     results = []
     from cortex.sources.ats import JobIndex
     index = JobIndex(session, user_id)
+    apply_types: dict[tuple[str, str], str] = {}
     for a in actors:
         actor, source = str(a.get("actor", "")), str(a.get("source", "")).lower()
         res = ActorResult(actor, source)
@@ -239,6 +242,8 @@ def pull_all(session, cfg: dict, user_id: str, *, client: ApifyClient | None = N
                         continue
                     seen.add(p.external_id)
                     res.kept += 1
+                    if p.apply_type:
+                        apply_types[(source, p.external_id)] = p.apply_type
                     vals = posting_values(p, source, p.external_id, _clean(company, 256), user_id, cfg, today,
                                           f"apify-{today.isoformat()}")
                     res.gated += vals["gate_reason"] is not None
@@ -258,6 +263,8 @@ def pull_all(session, cfg: dict, user_id: str, *, client: ApifyClient | None = N
     if dry_run:
         session.rollback()
     else:
+        from cortex.sources.careers import record_apply_types
+        record_apply_types(session, user_id, apply_types)
         session.flush()
         refresh_dups(session, user_id)
         session.commit()

@@ -47,13 +47,17 @@
       {% if r.posted %}<span>{{ r.posted }}</span>{% endif %}
       {% if r.fit is not none %}<span>fit {{ r.fit }}</span>{% endif %}
       <span>{{ r.source }}</span>
+      {% if r.apply == 'Easy Apply' %}<span class="warn">Easy Apply</span>{% elif r.apply %}<span>apply on company site</span>{% endif %}
       <span>#{{ r.id }}</span>
       {% if r.flagged %}<span class="warn">flagged: check the posting</span>{% endif %}
     </div>
     <div class="actions">
+      {% set direct = r.careers_url|http_link %}
       {% set link = r.url|http_link %}
-      {% if link %}<a class="button" href="{{ link }}" target="_blank" rel="noopener noreferrer">Open posting</a>{% endif %}
-      <button hx-post="/jobs/{{ r.id }}/applied" hx-target="#job-{{ r.id }}" hx-swap="outerHTML">I applied</button>
+      {% if direct %}<a class="button primary" href="{{ direct }}" target="_blank" rel="noopener noreferrer">Apply on company site</a>{% endif %}
+      {% if link and link != direct %}<a class="button{% if direct %} quiet{% endif %}" href="{{ link }}" target="_blank" rel="noopener noreferrer">Open posting</a>{% endif %}
+      <button hx-post="/jobs/{{ r.id }}/applied" hx-vals='{"via": "careers"}' hx-target="#job-{{ r.id }}" hx-swap="outerHTML">I applied: company site</button>
+      <button hx-post="/jobs/{{ r.id }}/applied" hx-vals='{"via": "easy_apply"}' hx-target="#job-{{ r.id }}" hx-swap="outerHTML">I applied: Easy Apply</button>
       <button class="quiet" hx-post="/jobs/{{ r.id }}/skip" hx-target="#job-{{ r.id }}" hx-swap="outerHTML">Skip</button>
     </div>
   </li>

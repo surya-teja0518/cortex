@@ -107,6 +107,7 @@ class Posting:
     exp_raw: str | None = None        # source's own experience text; else parsed from the description
     applicants: int | None = None     # scoring signal when the source has it (LinkedIn, Naukri)
     comp: str | None = None
+    apply_type: str | None = None     # LinkedIn: EXTERNAL (company site) | EASY_APPLY
 
 
 # ---------- parsers (one per ATS; unknown keys ignored, malformed postings skipped) ----------
@@ -247,6 +248,7 @@ class BoardResult:
     error: str | None = None
     closed: int = 0          # to_apply jobs from this board that are no longer on it
     new_jobs: list[tuple[str, str, str]] = field(default_factory=list)   # (title, location, band) for display
+    careers_note: str = ""
 
 
 def _clean(v: str, cap: int) -> str:
@@ -353,7 +355,11 @@ def fetch_all(session, cfg: dict, user_id: str, *, client: httpx.Client | None =
               wd_sleep=None) -> list[BoardResult]:
     """Fetch every configured board (or only 'ats:board'), keep relevant postings, upsert, re-run dedupe."""
     scfg = (cfg.get("sources") or {}).get("ats") or {}
-    boards = scfg.get("boards") or []
+    boards = list(scfg.get("boards") or [])
+    if ((cfg.get("sources") or {}).get("careers") or {}).get("enabled"):
+        from cortex.sources.careers import company_key, discovered_boards
+        have = {company_key(str(b.get("company") or "")) for b in boards}
+        boards += [b for b in discovered_boards(session, user_id) if company_key(b["company"]) not in have]
     filters = scfg.get("filters") or {}
     today = today or date.today()  # noqa: DTZ011 (local date)
     limiter = limiter or RateLimiter(cfg.get("rate_limits", {}).get("ats", 30))

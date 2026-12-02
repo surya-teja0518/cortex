@@ -13,7 +13,7 @@ from cortex.db.schema import JobRow, SkipRow, TailoredResumeRow
 def review_queue(session, user_id: str, *, tracks=None, city: str = "", min_synapse: int = 0,
                  include_gated: bool = False, include_dups: bool = False, statuses=("to_apply",),
                  include_skipped: bool = False, limit: int = 500, max_age_days: int | None = None,
-                 today: date | None = None) -> list[dict]:
+                 today: date | None = None, easy_apply_penalty: int = 5) -> list[dict]:
     """max_age_days hides postings older than that (posted date, else date added). Most postings close within
     weeks and LinkedIn can't be checked automatically (no LinkedIn scraping), so age is the honest proxy.
     Hiding is view-only: nothing is marked closed. Jobs with neither date are kept."""
@@ -51,8 +51,18 @@ def review_queue(session, user_id: str, *, tracks=None, city: str = "", min_syna
                         exp=r.exp_raw, stack=r.stack_fit, url=r.url, notes=r.notes,
                         flagged=bool(r.sanitizer_flags), gate=r.gate_reason,
                         why=", ".join(json.loads(r.score_reasons or "[]"))))
-    # LLM score first (Surya's choice); local skill-fit breaks ties and orders the not-yet-LLM-scored rest
-    out.sort(key=lambda d: (d["llm"] is None, -(d["llm"] or 0), d["fit"] is None, -(d["fit"] or 0)))
+    from cortex.sources.careers import channels_for
+    ch = channels_for(session, user_id, rows)
+    for d in out:
+        c = ch.get(d["id"]) or {}
+        d["apply"], d["careers_url"] = c.get("apply"), c.get("careers_url")
+    # LLM score first (Surya's choice); local skill-fit breaks ties and orders the not-yet-LLM-scored rest.
+    # Easy Apply ranks a few points lower (2026-12-02: the crowded pile; company-site applications got answers).
+    pen = easy_apply_penalty
+
+    def rank(d):
+        return (d["llm"] or 0) - (pen if d["apply"] == "Easy Apply" else 0)
+    out.sort(key=lambda d: (d["llm"] is None, -rank(d), d["fit"] is None, -(d["fit"] or 0)))
     return out
 
 

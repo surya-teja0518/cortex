@@ -193,6 +193,41 @@ class SkillFitRow(Base):
     text_sha: Mapped[str] = mapped_column(String(64))
 
 
+class JobChannelRow(Base):
+    """How a job can be / was applied to (2026-12-02: Surya's one careers-site application got an HR callback in
+    hours; 120+ via LinkedIn/Naukri got ~none). Keyed by (source, external_id) like the jobs themselves, so the
+    LinkedIn importer can write it without the job id. apply_type: LinkedIn's EXTERNAL (company site) or
+    EASY_APPLY; careers_url: the same posting on the company's own careers site (found by matching titles
+    against that company's board, already fetched into `jobs`); applied_via: what Surya reports. New table."""
+    __tablename__ = "job_channels"
+    __table_args__ = (UniqueConstraint("user_id", "source", "external_id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(64), index=True)
+    source: Mapped[str] = mapped_column(String(32))
+    external_id: Mapped[str] = mapped_column(String(128))
+    apply_type: Mapped[str | None] = mapped_column(String(16))
+    careers_url: Mapped[str | None] = mapped_column(Text)
+    careers_job_id: Mapped[int | None] = mapped_column(Integer)      # the matching jobs row from the careers board
+    applied_via: Mapped[str | None] = mapped_column(String(16))      # careers | easy_apply | referral | recruiter | other
+
+
+class CareerSiteRow(Base):
+    """A company's own careers system, found automatically (Greenhouse / Lever / Ashby board probe, verified)
+    or from the curated Workday list. status found | none; 'none' is re-checked after 30 days. New table."""
+    __tablename__ = "career_sites"
+    __table_args__ = (UniqueConstraint("user_id", "company_key"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(64), index=True)
+    company_key: Mapped[str] = mapped_column(String(120))
+    company: Mapped[str] = mapped_column(String(256))
+    status: Mapped[str] = mapped_column(String(8))
+    ats: Mapped[str | None] = mapped_column(String(16))
+    board: Mapped[str | None] = mapped_column(String(64))            # slug, or Workday tenant
+    host: Mapped[str | None] = mapped_column(String(8))              # Workday wdN
+    site: Mapped[str | None] = mapped_column(String(80))             # Workday site
+    checked_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
+
+
 class ReplyAlertRow(Base):
     """An email that waits on Surya's reply (recruiter outreach, availability / CTC / notice-period questions,
     assessment invites), found by the Gmail scan (2026-11-24: an opportunity was lost to an unanswered email).

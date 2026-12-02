@@ -391,9 +391,25 @@ def cmd_daily(a, uid):
     from cortex.sources.ats import fetch_all
     cfg, audit, ses = load_config(a.config), AuditLog(), _session()
     dcfg = cfg.get("daily", {})
-    has_boards = bool((cfg.get("sources") or {}).get("ats", {}).get("boards"))
+    careers_on = bool(((cfg.get("sources") or {}).get("careers") or {}).get("enabled"))
+    has_boards = bool((cfg.get("sources") or {}).get("ats", {}).get("boards")) or careers_on
     dry = a.dry_run   # dry run = read and report only: no writes anywhere, no LLM calls, no email
-    fetch = (lambda s: fetch_all(s, cfg, uid, audit=audit, dry_run=dry)) if has_boards and not a.no_fetch else None
+
+    def fetch(s):
+        found = None
+        if careers_on:   # find careers boards for companies the LinkedIn/Naukri feed keeps showing
+            from cortex.sources.careers import discover
+            found = discover(s, cfg, uid, dry_run=dry)
+        res = fetch_all(s, cfg, uid, audit=audit, dry_run=dry)
+        if careers_on and not dry:   # LinkedIn/Naukri job -> the same posting on the company's own site
+            from cortex.sources.careers import link_careers
+            linked = link_careers(s, cfg, uid)
+            if res:
+                res[0].careers_note = (f"careers sites: {found['found']} found of {found['probed']} companies "
+                                       f"checked, {linked} LinkedIn/Naukri jobs linked to the company site")
+        audit.log("careers", "daily", user_id=uid, **(found or {}), dry_run=dry)
+        return res
+    fetch = fetch if has_boards and not a.no_fetch else None
     sync_step = None
     if (cfg.get("sheets") or {}).get("enabled") and not a.no_sync:
         from cortex.sources.sheets_sync import client_from_config, sync
@@ -546,7 +562,6 @@ def cmd_packet(a, uid):
 def cmd_workday_fill(a, uid):
     """Type your details into a Workday application you have open. Never clicks anything, never submits."""
     import json
-    from pathlib import Path
 
     from cortex.agents.packet import load_contact, packet_resume
     from cortex.agents.workday import load_answers
@@ -610,8 +625,24 @@ def cmd_track(a, uid):
                             on=date.fromisoformat(a.date) if a.date else None, audit=AuditLog())
     except (TrackerError, ValueError) as e:
         raise SystemExit(f"not recorded: {e}") from None
+    if getattr(a, "via", None):
+        from cortex.sources.careers import set_applied_via
+        set_applied_via(ses, uid, job, a.via)
     print(f"job {a.job_id}: {job.company} | {job.title} -> {job.status}"
-          + (f" on {job.applied_date}" if a.status == "applied" else ""))
+          + (f" on {job.applied_date}" if a.status == "applied" else "")
+          + (f" (via {a.via})" if getattr(a, "via", None) else ""))
+
+
+def cmd_careers(a, uid):
+    """Probe frequent LinkedIn/Naukri companies for a public careers board; link jobs to the same posting there."""
+    from cortex.sources.careers import discover, link_careers
+    cfg, ses = load_config(a.config), _session()
+    r = discover(ses, cfg, uid, dry_run=a.dry_run)
+    print(f"careers sites: probed {r['probed']} companies, found {r['found']}"
+          + (" (dry run: nothing saved)" if a.dry_run else ""))
+    if not a.dry_run:
+        print(f"linked {link_careers(ses, cfg, uid)} LinkedIn/Naukri jobs to the company's own posting "
+              "(boards are read by `cortex fetch` / the daily run)")
 
 
 def cmd_report(a, uid):
@@ -623,6 +654,10 @@ def cmd_report(a, uid):
     tcfg = load_config(a.config).get("tracker", {})
     fups = followups(ses, uid, today, tcfg.get("followup_days", 7), tcfg.get("stale_days", 30))
     print(format_report(report(ses, uid, today), fups))
+    from cortex.sources.careers import response_by_channel
+    print("response by channel (shortlisted / interview / offer):")
+    for via, n, r in response_by_channel(ses, uid):
+        print(f"  {via:<11} {r}/{n}" + (f"  {r / n:.0%}" if n else ""))
 
 
 def cmd_undo(a, uid):
@@ -800,7 +835,12 @@ def _main(argv=None):
         s.add_argument("--note", default=None)
         if status == "applied":
             s.add_argument("--date", default=None, help="YYYY-MM-DD (default: today)")
-        s.set_defaults(fn=cmd_track, status=status, date=None)
+            s.add_argument("--via", choices=("careers", "easy_apply", "referral", "recruiter", "other"),
+                           default=None, help="how you applied (feeds the response-by-channel report)")
+        s.set_defaults(fn=cmd_track, status=status, date=None, via=None)
+    cr = sub.add_parser("careers", help="find company careers sites + link LinkedIn/Naukri jobs to them")
+    cr.add_argument("--dry-run", action="store_true")
+    cr.set_defaults(fn=cmd_careers)
     sub.add_parser("report", help="applications, response rate, follow-ups due").set_defaults(fn=cmd_report)
     u = sub.add_parser("undo", help="revert the last status change recorded for a job (e.g. 'applied' by mistake)")
     u.add_argument("job_id", type=int)

@@ -6,6 +6,8 @@
   <div class="stat"><div class="n">{% if r.response_rate is not none %}{{ (r.response_rate * 100)|round|int }}%{% else %}–{% endif %}</div><div class="muted">response rate (interview or offer)</div></div>
   <div class="stat"><div class="n">{{ fups|length }}</div><div class="muted">follow-ups due</div></div>
 </div>
+<h2>Response by channel <span class="muted">(shortlisted, interview or offer)</span></h2>
+<ul class="list">{% for via, n, resp in channels %}<li>{{ via|replace('_', ' ') }} <span class="muted">{{ resp }}/{{ n }}{% if n %} · {{ (resp * 100 / n)|round|int }}%{% endif %}</span></li>{% endfor %}</ul>
 <h2>By status</h2>
 <ul class="list">{% for k, v in r.by_status|dictsort %}<li>{{ STATUS_LABEL.get(k, k) }} <span class="muted">{{ v }}</span></li>{% endfor %}</ul>
 <h2>Applications per week</h2>
