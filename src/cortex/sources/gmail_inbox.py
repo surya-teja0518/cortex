@@ -88,6 +88,12 @@ REPLY_CUES = [
 _WEAK = {"recruiter reaching out", "asks if you're interested", "waits for your response"}
 _JOB_BOARDS = ("naukri.com", "foundit.in", "instahyre.com", "monsterindia.com", "shine.com", "timesjobs.com",
                "iimjobs.com", "hirist.com", "indeed.com", "glassdoor.com")
+# Applicant-tracking / assessment platforms that send real "next step" mail with a List-Unsubscribe header.
+_ATS_SENDERS = ("myworkday.com", "greenhouse.io", "greenhouse-mail.io", "lever.co", "ashbyhq.com", "icims.com",
+                "smartrecruiters.com", "successfactors.com", "successfactors.eu", "taleo.net", "jobvite.com",
+                "workablemail.com", "oraclecloud.com", "eightfold.ai", "phenompeople.com", "hirepro.in",
+                "mettl.com", "hackerrank.com", "hackerrankforwork.com", "codility.com", "hackerearth.com",
+                "codesignal.com", "glider.ai", "imocha.io", "hirevue.com")
 _REPLY = [(label, re.compile(p, re.IGNORECASE)) for label, p in REPLY_CUES]
 # bulk mail that uses the same words but never needs HIS reply (job alerts, newsletters, digests)
 _BULK = re.compile(r"(jobalerts|jobs-listings|job-?alerts?@|alerts@|newsletter|digest|marketing|"
@@ -119,8 +125,8 @@ def needs_reply(mail: "Mail") -> str | None:   # quoted: Mail is defined below (
     """Label of the first reply cue, or None. Rejections, job alerts and bulk mail never need a reply."""
     if mail.from_me or _OWN.match(mail.subject):   # his own mail, incl. CORTEX's alert/digest to himself
         return None
-    if mail.bulk or any(s in mail.sender.lower() for s in SKIP_SENDERS) or _BULK.search(mail.sender):
-        return None                       # List-Unsubscribe = bulk/marketing: no real recruiter mail had it (2026-11-24)
+    if any(s in mail.sender.lower() for s in SKIP_SENDERS) or _BULK.search(mail.sender):
+        return None
     text = f"{mail.subject}\n{mail.text}"
     if classify(text)[0] == "rejected" or _NO_ACTION.search(text):
         return None
@@ -129,6 +135,16 @@ def needs_reply(mail: "Mail") -> str | None:   # quoted: Mail is defined below (
         labels = [lb for lb in labels if lb != "asks CTC / notice period"]
     if sender_domain(mail.sender).endswith(_JOB_BOARDS):
         labels = [lb for lb in labels if lb not in _WEAK]
+        if mail.bulk:
+            return None
+    if mail.bulk:
+        # List-Unsubscribe = bulk/marketing (2026-11-24), BUT applicant-tracking systems add it too: Accenture's
+        # Workday "Next Steps for your Accenture application" (an assessment link valid 72 h) was skipped on
+        # 2026-12-02. Bulk mail counts only from a known ATS / assessment sender and only for an ACTION cue
+        # (test / interview / form): course sellers send "Take the test now!" with the same header.
+        if not sender_domain(mail.sender).endswith(_ATS_SENDERS):
+            return None
+        labels = [lb for lb in labels if lb in ACTION_CUES]
     return labels[0] if labels else None
 
 
