@@ -113,8 +113,9 @@ The full command list is in `cortex --help`. Hosting: `api/index.py` + `vercel.j
   number exists in the same employer's scope, not that it belongs to that exact claim.
 - **Workday helper untested:** the autofill (`cortex workday-fill`) uses Workday's common field ids and hasn't
   been run on a live Workday tenant.
-- **Company boards unused:** the Greenhouse / Lever / Ashby source is built and tested against fixtures, but no
-  company boards are configured yet.
+- **Company careers sites:** Workday sites (checked live on NVIDIA, Salesforce, Intel, Target, Morgan Stanley,
+  Adobe) are read through their public job-search JSON; the Greenhouse / Lever / Ashby source is tested against
+  vendor-documented fixtures only. Workday throttles quickly, so fetching is deliberately slow.
 - **Rough negatives:** most come from jobs I turned down for experience, so AUC numbers are rough (see EVALUATION.md).
 
 ## For AI coding agents
