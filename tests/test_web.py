@@ -280,3 +280,14 @@ def test_form_field_csrf_works_and_body_still_reaches_the_route(env):
     assert "is now interview" in r.text                                       # form read twice: still intact
     ev = get_session(env["url"]).scalars(select(ApplicationEventRow).where(ApplicationEventRow.job_id == b)).all()
     assert ev[-1].note == "call on Monday"
+
+
+def test_applied_records_the_channel_and_report_shows_it(env):
+    from cortex.db.schema import JobChannelRow
+    c = client(env)
+    h = csrf(c, env)
+    a = env["ids"][2]
+    assert "Unknown channel" in c.post(f"/jobs/{a}/applied", headers=h, data={"via": "fax"}).text
+    assert "(careers)" in c.post(f"/jobs/{a}/applied", headers=h, data={"via": "careers"}).text
+    assert get_session(env["url"]).query(JobChannelRow).one().applied_via == "careers"
+    assert "Response by channel" in c.get("/report").text and "I applied: Easy Apply" in c.get("/").text

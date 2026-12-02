@@ -191,7 +191,9 @@ def create_app(settings: Settings, *, session_factory: Callable | None = None, c
         from cortex.notify.reply_alert import open_replies
         with db() as ses:
             rows = review_queue(ses, s.user_id, tracks=tracks, limit=2000,
-                                max_age_days=(cfg.get("freshness") or {}).get("max_age_days", 30))
+                                max_age_days=(cfg.get("freshness") or {}).get("max_age_days", 30),
+                                easy_apply_penalty=int(((cfg.get("sources") or {}).get("careers") or {})
+                                                       .get("easy_apply_penalty", 5)))
             replies = [{"id": r.id, "who": r.company or r.sender_domain, "subject": r.subject, "cue": r.cue,
                         "found": r.found_at} for r in open_replies(ses, s.user_id)]
         show = max(10, min(int(show), 500))
@@ -217,14 +219,20 @@ def create_app(settings: Settings, *, session_factory: Callable | None = None, c
         return HTMLResponse("") if ok else notice("Already skipped, or not your job.", ok=False)
 
     @app.post("/jobs/{job_id}/applied", response_class=HTMLResponse)
-    def applied(job_id: int):
+    def applied(job_id: int, via: str = Form("")):
+        from cortex.sources.careers import VIA, set_applied_via
+        if via and via not in VIA:
+            return notice("Unknown channel.", ok=False)
         with db() as ses:
             try:
                 job = tracker.update_status(ses, s.user_id, job_id, "applied", audit=new_audit(),
                                             note="from the dashboard")
             except tracker.TrackerError as e:
                 return notice(f"Not recorded: {e}", ok=False)
-            return notice(f"Recorded: applied to {job.company} | {job.title}. Apply on their site yourself.")
+            if via:
+                set_applied_via(ses, s.user_id, job, via)
+            return notice(f"Recorded: applied to {job.company} | {job.title}"
+                          + (f" ({via.replace('_', ' ')})" if via else "") + ".")
 
     # ---------- approvals ----------
 
@@ -293,6 +301,8 @@ def create_app(settings: Settings, *, session_factory: Callable | None = None, c
             r = tracker.report(ses, s.user_id, date.today())
             fups = tracker.followups(ses, s.user_id, date.today(), cfg.get("followup_days", 7),
                                      cfg.get("stale_days", 30))
-        return page(request, "report.html", r=r, fups=fups)
+            from cortex.sources.careers import response_by_channel
+            channels = response_by_channel(ses, s.user_id)
+        return page(request, "report.html", r=r, fups=fups, channels=channels)
 
     return app

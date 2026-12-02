@@ -4,6 +4,7 @@ Each step is isolated: a failing step becomes a one-line note in the digest and 
 so a Groq outage or a dead ATS board never costs him the day's email. Notes carry counts and error types
 only (never job text, never secrets). Nothing here tailors, approves or applies: those stay human-driven.
 """
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date
@@ -66,6 +67,7 @@ def run_daily(session, cfg: dict, user_id: str, today: date, *, fetch: Callable 
             bad = [f"{b.ats}:{b.board} ({b.error})" for b in boards if b.error]
             res.notes.append(f"fetch: {len(boards)} boards, {sum(b.inserted for b in boards)} new jobs"
                              + (f"; failed: {', '.join(bad)}" if bad else ""))
+            res.notes += [b.careers_note for b in boards[:1] if getattr(b, "careers_note", "")]
         except Exception as e:  # noqa: BLE001 — one step failing must not cost the digest
             session.rollback()
             res.failed_steps.append("fetch")
@@ -99,6 +101,9 @@ def public_notes(notes: list[str]) -> list[str]:
     marked = sum(1 for n in notes if n.startswith("gmail: marked "))
     check = sum(1 for n in notes if n.startswith("gmail: check yourself"))
     out = [n for n in notes if not n.startswith(("gmail: marked ", "gmail: check yourself"))]
+    # board names are company names (Workday tenants, ATS slugs): only the count goes public
+    out = [re.sub(r"; failed: .*$", lambda m: f"; failed: {m.group(0).count(' (')} boards", n)
+           if n.startswith("fetch: ") else n for n in out]
     if marked or check:
         out.insert(0, f"gmail: {marked} recorded, {check} to check yourself (details in your digest email)")
     return out
