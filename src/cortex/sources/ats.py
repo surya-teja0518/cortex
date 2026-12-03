@@ -283,6 +283,23 @@ _UPDATABLE = ("title", "url", "location", "work_model", "comp", "posted", "exp_r
               "score", "band", "score_reasons", "gate_reason", "sanitizer_flags", "description")
 
 
+def end_transaction(session, dry_run: bool) -> None:
+    """Close the open DB transaction before slow network work. Neon kills a connection that sits idle inside a
+    transaction for 5 minutes (idle_in_transaction_session_timeout); a Workday site with new postings takes longer
+    than that (15 detail pages >= 4 s apart + a 429 back-off), which failed the whole fetch step on 2026-12-03.
+    Real runs commit what is done so far (loaded rows stay usable: no expiry, so no reload per row); dry runs roll
+    back (nothing is ever saved by them anyway)."""
+    if dry_run:
+        session.rollback()
+        return
+    keep = session.expire_on_commit
+    session.expire_on_commit = False
+    try:
+        session.commit()
+    finally:
+        session.expire_on_commit = keep
+
+
 class JobIndex:
     """The user's existing jobs keyed by (source, external_id), loaded with ONE query. Looking each posting up
     with its own SELECT also autoflushed the previous insert: ~2 round trips per posting, which from India to
@@ -376,6 +393,7 @@ def fetch_all(session, cfg: dict, user_id: str, *, client: httpx.Client | None =
             res = BoardResult(ats, board, _clean(str(b.get("company") or board), 256))
             results.append(res)
             complete, live = True, None
+            end_transaction(session, dry_run)     # no transaction may stay open during the HTTP calls below
             try:
                 limiter.wait()
                 if ats == "workday":

@@ -133,3 +133,25 @@ def test_fetch_all_saves_workday_jobs_and_never_closes_on_an_incomplete_search(t
     fetch_all(ses, cfg, "u1", client=FakeWorkday([post("JR9", "Data Engineer", "India, Pune")]).client(),
               today=TODAY, wd_sleep=lambda s: None)
     assert ses.get(JobRow, row.id).status == "closed"
+
+
+def test_no_db_transaction_is_open_during_http_calls(tmp_path):
+    """Neon kills a connection idle in a transaction for 5 min; a slow Workday site took longer (2026-12-03)."""
+    ses = get_session(f"sqlite:///{tmp_path}/t.db")
+    from cortex.core.config import load_config
+    cfg = load_config()
+    board = {"ats": "workday", "tenant": "acme", "host": "wd5", "site": "AcmeCareers", "company": "Acme"}
+    cfg["sources"] = {"ats": {"filters": FILTERS, "workday": {"searches": ["data engineer"]},
+                              "boards": [board, dict(board, tenant="beta", company="Beta")]}}
+    seen = []
+    fake = FakeWorkday([post("JR1", "Data Engineer", "India, Hyderabad")],
+                       details={"JR1": {"location": "India, Hyderabad", "jobDescription": "Spark"}})
+    inner = fake.handler
+
+    def handler(req):
+        seen.append(ses.in_transaction())
+        return inner(req)
+    fake.handler = handler
+    res = fetch_all(ses, cfg, "u1", client=fake.client(), today=TODAY, wd_sleep=lambda s: None)
+    assert [r.inserted for r in res] == [1, 1] and seen and not any(seen)
+    assert ses.query(JobRow).count() == 2                       # board 1's rows were committed before board 2

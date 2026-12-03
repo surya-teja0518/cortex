@@ -154,5 +154,6 @@ def test_applied_via_and_response_by_channel(ses):
 
 
 def test_public_log_hides_board_names():
-    notes = ["fetch: 7 boards, 3 new jobs; failed: workday:nvidia (HTTP 429), greenhouse:acme (HTTP 404)"]
+    notes = ["fetch: 7 boards, 3 new jobs; failed: workday:nvidia (HTTP 429 (throttled: try later)), "
+             "greenhouse:acme (HTTP 404)"]
     assert public_notes(notes) == ["fetch: 7 boards, 3 new jobs; failed: 2 boards"]
