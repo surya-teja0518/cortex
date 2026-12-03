@@ -78,6 +78,10 @@ REPLY_CUES = [
     ("waits for your response", r"(look(ing)? forward to (hearing from you|your (response|reply)))|await(ing)? your (response|reply)"),
     ("assessment / interview link", (r"(complete|take|attempt) (the |your |an? )?(online |coding |technical )?(assessment|test|challenge)|"
                                      r"(interview|assessment|test) (link|invite|invitation)|hackerrank|codility|hackerearth|codesignal|mettl")),
+    # 2026-12-03: Accenture's Workday "Time to schedule your interview ... pick three slots" matched no cue
+    ("pick interview slots", (r"(pick|select|choose|book|share|provide|submit|give) (\w+ ){0,3}(interview |time )?"
+                              r"(slots?|slot (options|preferences)|time preferences)|(time to |please )schedule your interview|"
+                              r"select (an |your )?interview (slot|time|date)")),
     ("interview scheduled", r"interview (is )?(scheduled|confirmed)|scheduled (an |your )?interview|interview (slot|time) (is )?(booked|confirmed)"),
     ("asks for details / a form", (r"details required|(provide|share|fill (in|out)?|submit) (the |your )?(following|below|required|requested) (details|information)|"
                                    r"fill (in |out )?(the|this) (form|application)")),
@@ -111,7 +115,8 @@ _OWN = re.compile(r"^\s*CORTEX(:| \d{4}-\d{2}-\d{2}:)")
 # the CTC / notice cue needs job words in the same email.
 _JOB_CONTEXT = re.compile(r"\b(role|position|opportunit|opening|candida|interview|job|hiring|recruit|profile|resume|offer)",
                           re.IGNORECASE)
-ACTION_CUES = {"assessment / interview link", "interview scheduled", "asks for details / a form"}
+ACTION_CUES = {"assessment / interview link", "pick interview slots", "interview scheduled",
+               "asks for details / a form"}
 _ADDR = re.compile(r"<?([A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(\.[A-Za-z0-9-]{1,63}){0,5}\.[A-Za-z]{2,24})>?\s*$")
 
 
