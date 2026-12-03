@@ -394,3 +394,21 @@ def test_ats_assessment_email_with_unsubscribe_header_is_caught():
 ])
 def test_bulk_mail_without_an_action_or_from_a_job_board_stays_ignored(sender, subject, body):
     assert needs_reply(Mail("m0000001", sender, subject, body, bulk=True)) is None
+
+
+@pytest.mark.parametrize("subject,body", [
+    # 2026-12-03: Accenture's Workday interview-scheduling email matched no cue (the next step after the assessment)
+    ("Time to schedule your interview with Accenture!",
+     ("Congrats on making it to the next stage. This stage of the process will be the Skill interview. Please log in "
+      "to Candidate Dashboard and use the option to pick three slots that suit you.")),
+    ("Next steps", "Please select your interview slot on the portal."),
+    ("Interview", "Kindly share 3 time slots across different dates for the technical round."),
+])
+def test_ats_email_asking_to_pick_interview_slots_is_caught(subject, body):
+    m = Mail("m0000001", "Accenture <accenture@myworkday.com>", subject, body, bulk=True)
+    assert needs_reply(m) == "pick interview slots"
+
+
+def test_slot_cue_stays_ignored_in_marketing_mail():
+    m = Mail("m0000001", "Crio <hello@crio.in>", "Masterclass", "Book your slot now! Only 20 slots left.", bulk=True)
+    assert needs_reply(m) is None
