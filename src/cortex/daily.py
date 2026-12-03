@@ -102,7 +102,7 @@ def public_notes(notes: list[str]) -> list[str]:
     check = sum(1 for n in notes if n.startswith("gmail: check yourself"))
     out = [n for n in notes if not n.startswith(("gmail: marked ", "gmail: check yourself"))]
     # board names are company names (Workday tenants, ATS slugs): only the count goes public
-    out = [re.sub(r"; failed: .*$", lambda m: f"; failed: {m.group(0).count(' (')} boards", n)
+    out = [re.sub(r"; failed: .*$", lambda m: f"; failed: {len(re.findall(r'[a-z]+:[A-Za-z0-9_.-]+ [(]', m.group(0)))} boards", n)
            if n.startswith("fetch: ") else n for n in out]
     if marked or check:
         out.insert(0, f"gmail: {marked} recorded, {check} to check yourself (details in your digest email)")
