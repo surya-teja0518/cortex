@@ -147,6 +147,8 @@ def discover(session, cfg: dict, user_id: str, *, client: httpx.Client | None = 
             continue
         todo.append((company, key))
     todo = todo[: int(ccfg.get("max_probes", 15))]
+    from cortex.sources.ats import end_transaction
+    end_transaction(session, dry_run)          # probing is slow network work: no open transaction meanwhile
     own = client is None
     client = client or httpx.Client()
     found = 0
