@@ -10,19 +10,37 @@ import sys
 from pathlib import Path
 
 LABEL = "com.cortex.daily"
+# job name -> (launchd label, cortex arguments, log file in data/). "workday" (2026-12-04): Workday blocks
+# GitHub's cloud runners (HTTP 429 on every site), so the Mac fetches the Workday careers sites into the shared
+# database before the cloud daily run (10:45 IST), which then scores, links and mails them the same morning.
+JOBS = {"daily": (LABEL, ["daily"], "daily.log"),
+        "workday": ("com.cortex.workday", ["fetch", "--ats", "workday"], "workday.log")}
 
 
-def plist_dict(repo: Path, cortex_bin: Path, hour: int, minute: int) -> dict:
+def job_time(cfg: dict, job: str) -> tuple[int, int]:
+    """daily: config daily.hour/minute. workday: config sources.ats.workday.local_time "HH:MM" (default 10:10)."""
+    if job == "daily":
+        d = cfg.get("daily") or {}
+        return int(d.get("hour", 9)), int(d.get("minute", 7))
+    t = str((((cfg.get("sources") or {}).get("ats") or {}).get("workday") or {}).get("local_time", "10:10"))
+    hh, _, mm = t.partition(":")
+    if not (hh.isdigit() and mm.isdigit()):
+        raise ValueError(f"sources.ats.workday.local_time must be HH:MM, got {t!r}")
+    return int(hh), int(mm)
+
+
+def plist_dict(repo: Path, cortex_bin: Path, hour: int, minute: int, job: str = "daily") -> dict:
     if not (0 <= hour <= 23 and 0 <= minute <= 59):
         raise ValueError("schedule time must be 00:00-23:59")
-    log = str(repo / "data" / "daily.log")
-    return {"Label": LABEL, "ProgramArguments": [str(cortex_bin), "daily"], "WorkingDirectory": str(repo),
+    label, args, logname = JOBS[job]
+    log = str(repo / "data" / logname)
+    return {"Label": label, "ProgramArguments": [str(cortex_bin), *args], "WorkingDirectory": str(repo),
             "StartCalendarInterval": {"Hour": hour, "Minute": minute}, "StandardOutPath": log,
             "StandardErrorPath": log, "RunAtLoad": False, "ProcessType": "Background"}
 
 
-def render_plist(repo: Path, cortex_bin: Path, hour: int, minute: int) -> bytes:
-    return plistlib.dumps(plist_dict(repo, cortex_bin, hour, minute))
+def render_plist(repo: Path, cortex_bin: Path, hour: int, minute: int, job: str = "daily") -> bytes:
+    return plistlib.dumps(plist_dict(repo, cortex_bin, hour, minute, job))
 
 
 def find_cortex_bin() -> Path:
@@ -36,10 +54,11 @@ def find_cortex_bin() -> Path:
     return Path(found).resolve()
 
 
-def install(repo: Path, cortex_bin: Path, hour: int, minute: int, agents_dir: Path | None = None) -> Path:
+def install(repo: Path, cortex_bin: Path, hour: int, minute: int, agents_dir: Path | None = None,
+            job: str = "daily") -> Path:
     agents_dir = agents_dir or Path.home() / "Library" / "LaunchAgents"
     agents_dir.mkdir(parents=True, exist_ok=True)
     (repo / "data").mkdir(exist_ok=True)
-    path = agents_dir / f"{LABEL}.plist"
-    path.write_bytes(render_plist(repo, cortex_bin, hour, minute))
+    path = agents_dir / f"{JOBS[job][0]}.plist"
+    path.write_bytes(render_plist(repo, cortex_bin, hour, minute, job))
     return path

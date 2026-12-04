@@ -62,7 +62,9 @@ def cmd_fetch(a, uid):
     cfg = load_config(a.config)
     if not (cfg.get("sources") or {}).get("ats", {}).get("boards"):
         raise SystemExit("no boards configured: add them under sources.ats.boards in config.yaml")
-    res = fetch_all(_session(), cfg, uid, audit=AuditLog(), only=a.board, dry_run=a.dry_run)
+    res = fetch_all(_session(), cfg, uid, audit=AuditLog(), only=a.board, dry_run=a.dry_run, ats_only=a.ats)
+    if a.ats and not res:
+        raise SystemExit(f"no {a.ats} boards in sources.ats.boards")
     if a.board and not res:
         raise SystemExit(f"{a.board!r} is not in sources.ats.boards (format ats:board, e.g. greenhouse:databricks)")
     for r in res:
@@ -388,7 +390,7 @@ def cmd_daily(a, uid):
 
     from cortex.agents.batch_score import score_new
     from cortex.daily import run_daily
-    from cortex.sources.ats import fetch_all
+    from cortex.sources.ats import fetch_all, skipped_here
     cfg, audit, ses = load_config(a.config), AuditLog(), _session()
     dcfg = cfg.get("daily", {})
     careers_on = bool(((cfg.get("sources") or {}).get("careers") or {}).get("enabled"))
@@ -400,7 +402,7 @@ def cmd_daily(a, uid):
         if careers_on:   # find careers boards for companies the LinkedIn/Naukri feed keeps showing
             from cortex.sources.careers import discover
             found = discover(s, cfg, uid, dry_run=dry)
-        res = fetch_all(s, cfg, uid, audit=audit, dry_run=dry)
+        res = fetch_all(s, cfg, uid, audit=audit, dry_run=dry, skip_ats=skipped_here(cfg))
         if careers_on and not dry:   # LinkedIn/Naukri job -> the same posting on the company's own site
             from cortex.sources.careers import link_careers
             linked = link_careers(s, cfg, uid)
@@ -470,20 +472,21 @@ def cmd_daily(a, uid):
 
 
 def cmd_schedule(a, uid):
-    """Print or install the launchd job that runs `cortex daily` every day (macOS)."""
+    """Print or install a launchd job (macOS): `daily` (cortex daily) or `workday` (cortex fetch --ats workday)."""
     from pathlib import Path
 
-    from cortex.schedule import LABEL, find_cortex_bin, install, render_plist
-    cfg = load_config(a.config).get("daily", {})
-    hour, minute = cfg.get("hour", 9), cfg.get("minute", 7)
+    from cortex.schedule import JOBS, find_cortex_bin, install, job_time, render_plist
+    hour, minute = job_time(load_config(a.config), a.job)
+    label, _, logname = JOBS[a.job]
     repo, exe = Path.cwd().resolve(), find_cortex_bin()
     if not a.install:
-        sys.stdout.write(render_plist(repo, exe, hour, minute).decode())
-        print(f"\n(preview: run `cortex schedule --install` from the repo folder to install for {hour:02d}:{minute:02d})")
+        sys.stdout.write(render_plist(repo, exe, hour, minute, a.job).decode())
+        print(f"\n(preview: run `cortex schedule --job {a.job} --install` from the repo folder to install for "
+              f"{hour:02d}:{minute:02d})")
         return
-    path = install(repo, exe, hour, minute)
+    path = install(repo, exe, hour, minute, job=a.job)
     print(f"wrote {path}\nnow load it (once):\n  launchctl unload {path} 2>/dev/null; launchctl load {path}\n"
-          f"check: launchctl list | grep {LABEL}    log: {repo / 'data' / 'daily.log'}\n"
+          f"check: launchctl list | grep {label}    log: {repo / 'data' / logname}\n"
           f"stop:  launchctl unload {path}")
 
 
@@ -782,6 +785,8 @@ def _main(argv=None):
     f = sub.add_parser("fetch", help="pull postings from public ATS boards (Greenhouse/Lever/Ashby) in config.yaml")
     f.add_argument("--board", default=None, help="only this board, e.g. greenhouse:databricks")
     f.add_argument("--dry-run", action="store_true", help="fetch and show what would be added; save nothing")
+    f.add_argument("--ats", default=None, choices=["greenhouse", "lever", "ashby", "workday"],
+                   help="only boards of this kind (the Mac runs `--ats workday`: Workday blocks cloud runners)")
     f.set_defaults(fn=cmd_fetch)
     sc = sub.add_parser("score", help="LLM-score new jobs and keep the results (digest + dashboard rank by them)")
     sc.add_argument("--limit", type=int, default=None, help="max jobs this run (default: config daily.score_limit)")
@@ -802,7 +807,9 @@ def _main(argv=None):
     dl.add_argument("--no-score", action="store_true")
     dl.set_defaults(fn=cmd_daily)
     sh = sub.add_parser("schedule", help="show / install the macOS launchd job for `cortex daily`")
-    sh.add_argument("--install", action="store_true", help="write ~/Library/LaunchAgents/com.cortex.daily.plist")
+    sh.add_argument("--install", action="store_true", help="write the plist into ~/Library/LaunchAgents")
+    sh.add_argument("--job", default="daily", choices=["daily", "workday"],
+                    help="daily = cortex daily; workday = fetch Workday careers sites from this Mac")
     sh.set_defaults(fn=cmd_schedule)
     sub.add_parser("stats").set_defaults(fn=cmd_stats)
     sub.add_parser("compare").set_defaults(fn=cmd_compare)

@@ -20,6 +20,7 @@ verified live from the build environment (run `cortex fetch --dry-run` to check 
 """
 import html
 import json
+import os
 import re
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
@@ -366,11 +367,24 @@ def close_missing(session, user_id: str, ats: str, board: str, live_ids: set[str
     return n
 
 
+def skipped_here(cfg: dict, env: dict | None = None) -> tuple[str, ...]:
+    """ATS kinds the cloud run leaves out. Workday answers every GitHub Actions runner with HTTP 429 (10-11 of 11
+    sites on 3 and 4 Dec 2026, while the same sites answered Surya's Mac on 2 Dec): it blocks cloud IPs. Unless
+    config sources.ats.workday.in_cloud is true, the cloud daily run skips Workday and the Mac fetches it
+    (`cortex fetch --ats workday`, launchd: `cortex schedule --job workday --install`) into the same database."""
+    env = os.environ if env is None else env
+    wcfg = ((cfg.get("sources") or {}).get("ats") or {}).get("workday") or {}
+    if env.get("GITHUB_ACTIONS") == "true" and not wcfg.get("in_cloud", False):
+        return ("workday",)
+    return ()
+
+
 def fetch_all(session, cfg: dict, user_id: str, *, client: httpx.Client | None = None,
               limiter: RateLimiter | NoLimit | None = None, audit: AuditLog | None = None,
               only: str | None = None, dry_run: bool = False, today: date | None = None,
-              wd_sleep=None) -> list[BoardResult]:
-    """Fetch every configured board (or only 'ats:board'), keep relevant postings, upsert, re-run dedupe."""
+              wd_sleep=None, ats_only: str | None = None, skip_ats: tuple[str, ...] = ()) -> list[BoardResult]:
+    """Fetch every configured board (or only 'ats:board', or only one ATS kind), keep relevant postings, upsert,
+    re-run dedupe. `skip_ats` = ATS kinds not fetched in this place (see skipped_here)."""
     scfg = (cfg.get("sources") or {}).get("ats") or {}
     boards = list(scfg.get("boards") or [])
     if ((cfg.get("sources") or {}).get("careers") or {}).get("enabled"):
@@ -389,6 +403,8 @@ def fetch_all(session, cfg: dict, user_id: str, *, client: httpx.Client | None =
             ats = str(b.get("ats", "")).lower()
             board = str(b.get("tenant" if ats == "workday" else "board", "")).lower()
             if only and only.lower() != f"{ats}:{board}":
+                continue
+            if (ats_only and ats != ats_only.lower()) or ats in skip_ats:
                 continue
             res = BoardResult(ats, board, _clean(str(b.get("company") or board), 256))
             results.append(res)

@@ -155,3 +155,58 @@ def test_no_db_transaction_is_open_during_http_calls(tmp_path):
     res = fetch_all(ses, cfg, "u1", client=fake.client(), today=TODAY, wd_sleep=lambda s: None)
     assert [r.inserted for r in res] == [1, 1] and seen and not any(seen)
     assert ses.query(JobRow).count() == 2                       # board 1's rows were committed before board 2
+
+
+# ---------- Workday from the Mac, not the cloud (2026-12-04) ----------
+def _mixed_cfg():
+    from cortex.core.config import load_config
+    cfg = load_config()
+    wd = {"ats": "workday", "tenant": "acme", "host": "wd5", "site": "AcmeCareers", "company": "Acme"}
+    gh = {"ats": "greenhouse", "board": "beta", "company": "Beta"}
+    cfg["sources"] = {"ats": {"filters": FILTERS, "workday": {"searches": ["data engineer"]}, "boards": [wd, gh]}}
+    return cfg
+
+
+def test_skipped_here_only_in_github_actions_unless_allowed():
+    from cortex.sources.ats import skipped_here
+    cfg = _mixed_cfg()
+    assert skipped_here(cfg, env={"GITHUB_ACTIONS": "true"}) == ("workday",)
+    assert skipped_here(cfg, env={}) == ()                                    # the Mac fetches Workday
+    cfg["sources"]["ats"]["workday"]["in_cloud"] = True
+    assert skipped_here(cfg, env={"GITHUB_ACTIONS": "true"}) == ()
+
+
+def test_fetch_all_can_skip_or_keep_only_one_ats_kind(tmp_path):
+    ses = get_session(f"sqlite:///{tmp_path}/t.db")
+    hosts = []
+
+    def handler(req):
+        hosts.append(req.url.host)
+        if req.url.host == "boards-api.greenhouse.io":
+            return httpx.Response(200, json={"jobs": []})
+        return FakeWorkday([]).handler(req)
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    res = fetch_all(ses, _mixed_cfg(), "u1", client=client, today=TODAY, wd_sleep=lambda s: None, skip_ats=("workday",))
+    assert [r.ats for r in res] == ["greenhouse"] and not any("myworkdayjobs" in h for h in hosts)
+    hosts.clear()
+    res = fetch_all(ses, _mixed_cfg(), "u1", client=client, today=TODAY, wd_sleep=lambda s: None, ats_only="workday")
+    assert [r.ats for r in res] == ["workday"] and all("myworkdayjobs" in h for h in hosts)
+
+
+def test_workday_launchd_job(tmp_path):
+    import plistlib
+    from pathlib import PurePosixPath
+
+    from cortex.schedule import install, job_time, plist_dict
+    d = plist_dict(PurePosixPath("/Users/s/cortex"), PurePosixPath("/Users/s/cortex/.venv/bin/cortex"), 10, 10, "workday")
+    assert d["Label"] == "com.cortex.workday"
+    assert d["ProgramArguments"] == ["/Users/s/cortex/.venv/bin/cortex", "fetch", "--ats", "workday"]
+    assert d["StandardOutPath"].endswith("data/workday.log")
+    assert job_time({}, "workday") == (10, 10)
+    assert job_time({"sources": {"ats": {"workday": {"local_time": "09:05"}}}}, "workday") == (9, 5)
+    with pytest.raises(ValueError):
+        job_time({"sources": {"ats": {"workday": {"local_time": "ten"}}}}, "workday")
+    (tmp_path / "repo").mkdir()
+    path = install(tmp_path / "repo", tmp_path / "cortex", 10, 10, agents_dir=tmp_path / "agents", job="workday")
+    assert path.name == "com.cortex.workday.plist"
+    assert plistlib.loads(path.read_bytes())["Label"] == "com.cortex.workday"

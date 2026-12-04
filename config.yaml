@@ -35,6 +35,8 @@ sources:
       delay_seconds: 4    # between requests to one site (Workday sends 429 after ~6 fast requests)
       max_pages: 2        # 20 postings per page, per search
       max_details: 15     # new postings whose description is fetched, per site per run
+      in_cloud: false     # Workday blocks GitHub's runners (HTTP 429): the cloud daily run skips it and
+      local_time: "10:10" # the Mac fetches it at this time (`cortex schedule --job workday --install`)
     filters:   # word-boundary, case-insensitive; a posting must match a title_include AND a location
                # (also used by sources.apify unless it sets its own filters)
       title_include: [data, database, dba, sql, etl, analytics engineer, ml, machine learning, ai, mlops, platform engineer,
