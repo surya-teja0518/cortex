@@ -87,7 +87,7 @@ p = 0.031; 95% CI −0.4 to +23.7, wide at this sample size). Method, confidence
   Fixed by ignoring Gmail's `SENT` label and CORTEX's own subjects.
 
 ## Tests
-551 tests (pytest). CI runs them on every PR on Linux with SQLite, Linux with a real Postgres 17, and Windows.
+559 tests (pytest). CI runs them on every PR on Linux with SQLite, Linux with a real Postgres 17, and Windows.
 LLM and HTTP calls are mocked in CI; live providers are exercised from the developer's machine.
 
 ## Run it yourself
@@ -117,8 +117,9 @@ The full command list is in `cortex --help`. Hosting: `api/index.py` + `vercel.j
 - **Workday helper untested:** the autofill (`cortex workday-fill`) uses Workday's common field ids and hasn't
   been run on a live Workday tenant.
 - **Company careers sites:** Workday sites (checked live on NVIDIA, Salesforce, Intel, Target, Morgan Stanley,
-  Adobe) are read through their public job-search JSON; the Greenhouse / Lever / Ashby source is tested against
-  vendor-documented fixtures only. Workday throttles quickly, so fetching is deliberately slow.
+  Adobe) are read through their public job-search JSON. Workday throttles quickly, so fetching is deliberately
+  slow, and it refuses cloud servers (HTTP 429 on every site from GitHub Actions), so Workday is fetched from my
+  Mac (a launchd job before the cloud run) and is skipped on days the Mac is off.
 - **Careers-site discovery finds few boards:** most large India employers use Workday (site names can't be
   guessed safely, so they're added by hand) or their own portals with no public feed.
 - **Rough negatives:** most come from jobs I turned down for experience, so AUC numbers are rough (see EVALUATION.md).
