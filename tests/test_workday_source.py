@@ -88,6 +88,44 @@ def test_known_jobs_are_live_but_not_refetched():
     assert posts == [] and live == {"JR1"} and [m for m, _ in fake.calls] == ["POST"]
 
 
+def test_known_jobs_without_a_description_get_one_from_the_leftover_detail_budget():
+    fake = FakeWorkday([post("JR1", "Data Engineer", "India, Hyderabad"),       # known, has a description
+                        post("JR2", "Data Engineer", "India, Pune"),            # known, no description
+                        post("JR3", "Database Engineer", "India, Pune"),        # known, no description, detail empty
+                        post("JR4", "Data Analyst", "India, Pune")],            # new
+                       details={"JR2": {"location": "India, Pune", "jobDescription": "Airflow"},
+                                "JR4": {"location": "India, Pune", "jobDescription": "SQL"}})
+    (posts, live, _), _ = run(fake, known={"JR1", "JR2", "JR3"}, need_detail={"JR2", "JR3"})
+    assert [(p.external_id, p.description) for p in posts] == [("JR4", "SQL"), ("JR2", "Airflow")]
+    assert live == {"JR1", "JR2", "JR3", "JR4"}
+    assert ("GET", "/wday/cxs/acme/AcmeCareers/job/India/Data-Engineer_JR1") not in fake.calls
+    # new postings use the budget first: with room for one detail, no backfill happens
+    (posts, _, _), _ = run(FakeWorkday(fake.postings, fake.details), known={"JR2"}, need_detail={"JR2"}, max_details=1)
+    assert [p.external_id for p in posts] == ["JR1", "JR3", "JR4"]
+
+
+def test_fetch_all_fills_a_missing_description_on_a_later_run(tmp_path):
+    ses = get_session(f"sqlite:///{tmp_path}/w.db")
+    from cortex.core.config import load_config
+    cfg = load_config()
+    cfg["sources"] = {"ats": {"filters": FILTERS, "workday": {"searches": ["data engineer"], "max_details": 0},
+                              "boards": [{"ats": "workday", "tenant": "acme", "host": "wd5", "site": "AcmeCareers",
+                                          "company": "Acme"}]}}
+    fake = FakeWorkday([post("JR1", "Data Engineer", "India, Hyderabad")],
+                       details={"JR1": {"location": "India, Hyderabad", "jobDescription": "Spark, Python, SQL"}})
+    fetch_all(ses, cfg, "u1", client=fake.client(), today=TODAY, wd_sleep=lambda s: None)
+    row = ses.query(JobRow).one()
+    assert not row.description
+    cfg["sources"]["ats"]["workday"]["max_details"] = 15
+    [r] = fetch_all(ses, cfg, "u1", client=fake.client(), today=TODAY, wd_sleep=lambda s: None)
+    assert (r.inserted, r.updated) == (0, 1) and ses.get(JobRow, row.id).description == "Spark, Python, SQL"
+    # a job he acted on is left alone
+    ses.get(JobRow, row.id).description, ses.get(JobRow, row.id).status = "", "applied"
+    ses.commit()
+    [r] = fetch_all(ses, cfg, "u1", client=fake.client(), today=TODAY, wd_sleep=lambda s: None)
+    assert r.updated == 0 and ses.get(JobRow, row.id).status == "applied"
+
+
 def test_429_waits_then_retries_and_a_second_429_stops_the_site():
     fake = FakeWorkday([post("JR1", "Data Engineer", "India, Pune")], throttle_first=1)
     (posts, _, _), slept = run(fake)
