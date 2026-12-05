@@ -278,3 +278,20 @@ def test_undo_first_event_on_imported_applied_goes_back_to_applied(ses):
     update_status(ses, "u1", j.id, "rejected", note="auto from Gmail")
     undo(ses, "u1", j.id)
     assert (j.status, j.applied_date) == ("applied", date(2026, 11, 1))      # not to_apply
+
+
+def test_expired_only_before_applying_and_undo_restores_the_queue_state(tmp_path):
+    from cortex.agents import tracker
+    from cortex.db.schema import JobRow, get_session
+    ses = get_session(f"sqlite:///{tmp_path}/t.db")
+    jobs = [JobRow(user_id="u1", source="ats", external_id=str(i), company="Co", title="DE", status=st)
+            for i, st in enumerate(["to_apply", "pending_approval", "applied"])]
+    ses.add_all(jobs); ses.commit()
+    for j in jobs[:2]:
+        tracker.update_status(ses, "u1", j.id, tracker.EXPIRED)
+        assert j.status == "not_accepting"
+        with pytest.raises(tracker.TrackerError, match="final status"):
+            tracker.update_status(ses, "u1", j.id, "applied")
+    with pytest.raises(tracker.TrackerError):      # once applied, it's the employer's answer that matters
+        tracker.update_status(ses, "u1", jobs[2].id, tracker.EXPIRED)
+    assert tracker.undo(ses, "u1", jobs[0].id).status == "to_apply"

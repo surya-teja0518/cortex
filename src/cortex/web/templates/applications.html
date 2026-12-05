@@ -11,6 +11,7 @@
       {% set link = r.url|http_link %}
       {% if link %}<a class="button" href="{{ link }}" target="_blank" rel="noopener noreferrer">Open posting</a>{% endif %}
       <button hx-post="/jobs/{{ r.job_id }}/applied" hx-target="#ready-{{ r.job_id }}" hx-swap="outerHTML">I applied</button>
+      <button class="quiet" hx-post="/jobs/{{ r.job_id }}/expired" hx-target="#ready-{{ r.job_id }}" hx-swap="outerHTML">Expired</button>
     </div>
   </li>
 {% endfor %}
