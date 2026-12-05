@@ -836,8 +836,10 @@ def _main(argv=None):
     k.add_argument("--master", default="master_resume.yaml")
     k.add_argument("--contact", default="contact.yaml")
     k.set_defaults(fn=cmd_packet)
-    for status in ("applied", "shortlisted", "interview", "offer", "rejected", "no_response"):
-        s = sub.add_parser(status.replace("_", "-"), help=f"record: job is now {status}")
+    for status in ("applied", "shortlisted", "interview", "offer", "rejected", "no_response", "not_accepting"):
+        name = "expired" if status == "not_accepting" else status.replace("_", "-")
+        s = sub.add_parser(name, help="record: the posting no longer accepts applications" if name == "expired"
+                           else f"record: job is now {status}")
         s.add_argument("job_id", type=int)
         s.add_argument("--note", default=None)
         if status == "applied":

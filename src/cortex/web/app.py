@@ -28,7 +28,7 @@ HERE = Path(__file__).parent
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; "
        "form-action 'self' https://accounts.google.com; frame-ancestors 'none'; base-uri 'none'")
 STATUS_LABEL = {"applied": "Applied", "shortlisted": "Shortlisted", "interview": "Interview", "offer": "Offer",
-                "rejected": "Rejected", "no_response": "No response"}
+                "rejected": "Rejected", "no_response": "No response", "not_accepting": "Expired"}
 
 
 def safe_url(u: str | None) -> str | None:
@@ -217,6 +217,17 @@ def create_app(settings: Settings, *, session_factory: Callable | None = None, c
         with db() as ses:
             ok = record_skip(ses, s.user_id, job_id, new_audit())
         return HTMLResponse("") if ok else notice("Already skipped, or not your job.", ok=False)
+
+    @app.post("/jobs/{job_id}/expired", response_class=HTMLResponse)
+    def expired(job_id: int):
+        """The posting no longer takes applications (seen by Surya). Not a Skip: Skip = not interested."""
+        with db() as ses:
+            try:
+                job = tracker.update_status(ses, s.user_id, job_id, tracker.EXPIRED, audit=new_audit(),
+                                            note="expired: seen on the posting")
+            except tracker.TrackerError as e:
+                return notice(f"Not recorded: {e}", ok=False)
+            return notice(f"Marked expired: {job.company} | {job.title}. Undo it on Applications if that was a mistake.")
 
     @app.post("/jobs/{job_id}/applied", response_class=HTMLResponse)
     def applied(job_id: int, via: str = Form("")):

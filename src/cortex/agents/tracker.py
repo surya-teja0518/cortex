@@ -20,10 +20,14 @@ from sqlalchemy.orm import defer
 from cortex.core.audit import AuditLog
 from cortex.db.schema import ApplicationEventRow, JobRow
 
+# not_accepting = "expired" (2026-12-05, Surya: most jobs had closed by the time he applied, and the only button
+# was Skip, which means "not interested" and is a NEGATIVE eval label). Expired is the employer's call: unlabelled.
+EXPIRED = "not_accepting"
 TRANSITIONS = {
-    "to_apply": {"applied"},
-    "approved": {"applied"},          # packet built in CORTEX, now applied by hand
-    "pending_approval": {"applied"},  # applied without waiting for the packet: allowed, it's his call
+    "to_apply": {"applied", EXPIRED},
+    "approved": {"applied", EXPIRED},          # packet built in CORTEX, now applied by hand
+    "pending_approval": {"applied", EXPIRED},  # applied without waiting for the packet: allowed, it's his call
+    EXPIRED: set(),
     "applied": {"shortlisted", "interview", "rejected", "no_response"},
     # shortlisted (2026-11-19, Surya): the employer moved him forward (ATS "next round", "shortlisted")
     # but no recruiter has contacted him yet. Between applied and interview.
@@ -98,14 +102,14 @@ def undo(session, user_id: str, job_id: int, *, note: str | None = None, audit: 
         raise TrackerError(f"job is {job.status!r} but the last recorded change is {target.status!r}; not undoing")
     if len(live) > 1:
         prev = live[-2].status
-    elif target.status in TRANSITIONS["applied"]:
+    elif target.status in TRANSITIONS["applied"] and target.status != EXPIRED:
         # first CORTEX event on a job whose 'applied' came from the sheet import (no event of its own):
         # it was applied before this (bug until 2026-11-19: it went back to to_apply). Events don't store the
         # old status, so an imported 'interview' followed by a rejection also comes back as 'applied'.
         prev = "applied"
-    elif target.status != "applied":
+    elif target.status not in ("applied", EXPIRED):
         prev = "interview"     # offer: only reachable from interview (or shortlisted, which ranks lower)
-    else:   # first change was 'applied': go back to where it came from
+    else:   # first change was 'applied' or 'expired': go back to where it came from
         from cortex.db.schema import TailoredResumeRow
         approved = session.scalar(select(TailoredResumeRow.id).where(
             TailoredResumeRow.user_id == user_id, TailoredResumeRow.job_id == job_id,

@@ -27,6 +27,7 @@
     <button name="decision" value="approve" class="primary">Approve</button>
     <button name="decision" value="reject" class="quiet">Reject</button>
   </form>
+  <button class="quiet" hx-post="/jobs/{{ p.job_id }}/expired" hx-target="#appr-{{ p.job_id }}" hx-swap="outerHTML">Expired</button>
 </article>
 {% endfor %}
 {% endblock %}

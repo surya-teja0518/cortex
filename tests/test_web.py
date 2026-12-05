@@ -233,6 +233,24 @@ def test_skip_applied_status_undo(env, tmp_path):
     assert AuditLog(env["audit"]).verify()
 
 
+def test_expired_button_is_not_a_skip_and_can_be_undone(env):
+    from cortex.db.schema import SkipRow
+    c = client(env)
+    h = csrf(c, env)
+    a = env["ids"][0]
+    assert "Marked expired: Co0" in c.post(f"/jobs/{a}/expired", headers=h).text
+    ses = get_session(env["url"])
+    assert ses.get(JobRow, a).status == "not_accepting"
+    assert ses.scalars(select(SkipRow)).all() == []                       # Skip = not interested; this isn't one
+    assert f"/jobs/{a}/expired" not in c.get("/").text                    # gone from the queue
+    assert "Not recorded" in c.post(f"/jobs/{a}/expired", headers=h).text  # once only (final status)
+    assert "back to to apply" in c.post(f"/jobs/{a}/undo", headers=h).text
+    assert get_session(env["url"]).get(JobRow, a).status == "to_apply"
+    assert "not found" in c.post(f"/jobs/{env['ids'][-1]}/expired", headers=h).text
+    assert c.post(f"/jobs/{a}/expired").status_code == 403                # CSRF like every other action
+    assert AuditLog(env["audit"]).verify()
+
+
 def test_approval_records_decision_and_waits_for_packet(env, tmp_path):
     from cortex.agents.track_tailor import TrackTailor
     from cortex.agents.truth_guard import TruthGuard
@@ -255,6 +273,10 @@ def test_approval_records_decision_and_waits_for_packet(env, tmp_path):
     assert f"cortex packet {jid}" in r.text
     assert get_session(env["url"]).get(JobRow, jid).status == "approved"
     assert "Not recorded" in c.post(f"/approvals/{jid}", headers=h, data={"decision": "approve"}).text  # once only
+    # it expired before he applied: Expired on the Ready-to-apply card, undo brings it back as approved
+    assert f"/jobs/{jid}/expired" in c.get("/applications").text
+    assert "Marked expired" in c.post(f"/jobs/{jid}/expired", headers=h).text
+    assert "back to approved" in c.post(f"/jobs/{jid}/undo", headers=h).text
 
 
 def test_pages_render(env):

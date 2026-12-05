@@ -58,6 +58,7 @@
       {% if link and link != direct %}<a class="button{% if direct %} quiet{% endif %}" href="{{ link }}" target="_blank" rel="noopener noreferrer">Open posting</a>{% endif %}
       <button hx-post="/jobs/{{ r.id }}/applied" hx-vals='{"via": "careers"}' hx-target="#job-{{ r.id }}" hx-swap="outerHTML">I applied: company site</button>
       <button hx-post="/jobs/{{ r.id }}/applied" hx-vals='{"via": "easy_apply"}' hx-target="#job-{{ r.id }}" hx-swap="outerHTML">I applied: Easy Apply</button>
+      <button class="quiet" hx-post="/jobs/{{ r.id }}/expired" hx-target="#job-{{ r.id }}" hx-swap="outerHTML">Expired</button>
       <button class="quiet" hx-post="/jobs/{{ r.id }}/skip" hx-target="#job-{{ r.id }}" hx-swap="outerHTML">Skip</button>
     </div>
   </li>

@@ -88,7 +88,8 @@ def pending_approvals(session, user_id: str) -> list[dict]:
     """Tailored resumes that passed Truth Guard and wait for a human decision."""
     q = (select(TailoredResumeRow, JobRow)
          .join(JobRow, (JobRow.id == TailoredResumeRow.job_id) & (JobRow.user_id == TailoredResumeRow.user_id))
-         .where(TailoredResumeRow.user_id == user_id, TailoredResumeRow.status == "pending_approval")
+         .where(TailoredResumeRow.user_id == user_id, TailoredResumeRow.status == "pending_approval",
+                JobRow.status.not_in(("not_accepting", "closed")))    # expired while waiting: nothing to approve
          .order_by(TailoredResumeRow.created_at))
     return [dict(job_id=j.id, company=j.company, role=j.title, url=j.url, attempts=t.attempts,
                  created_at=t.created_at, resume=json.loads(t.resume_json or "null"))
