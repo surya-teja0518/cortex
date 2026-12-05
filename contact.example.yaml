@@ -6,3 +6,5 @@ email: alex@example.com
 phone: "+91 00000 00000"
 linkedin: linkedin.com/in/alex-example
 github: github.com/alex-example
+address_line1: "Flat 0, Example Street"   # optional: Workday "Address Line 1"
+postal_code: "500000"                     # optional: Workday "Postal Code"

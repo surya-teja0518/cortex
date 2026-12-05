@@ -15,6 +15,7 @@ Split in two so the decisions are testable without a browser:
   plan_fills(fields, plan, fmap, done)  pure: which value goes into which field
   run(page, ...)                        the loop that asks the page for fields and types the planned values
 """
+import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -57,11 +58,28 @@ def _ym(ym: str) -> tuple[str, str] | None:
     return None if ym == "present" else (ym[5:7], ym[:4])
 
 
+def _city(location: str) -> str:
+    """'Hyderabad, India' -> 'Hyderabad': Workday's City box takes the city alone."""
+    return location.split(",")[0].strip()
+
+
+def _local_phone(phone: str) -> str:
+    """'+91 98xxx xxxxx' -> '98xxxxxxxx': Workday asks for the country code in its own field."""
+    p = phone.strip()
+    if p.startswith("+"):
+        p = re.sub(r"^\+\d{1,3}", "", p)
+    return re.sub(r"\D", "", p)
+
+
 def build_plan(master: MasterResume, resume: TailoredResume, contact, answers: StandardAnswers | None,
                resume_pdf: Path | None = None) -> FillPlan:
-    first, _, last = contact.name.partition(" ")
-    simple = {"first_name": first, "last_name": last, "email": contact.email or "", "phone": contact.phone or "",
-              "city": contact.location or "", "linkedin": contact.linkedin or ""}
+    first, _, last = contact.name.strip().rpartition(" ")      # family name = LAST word (2026-12-06 demo: a
+    first = first or last                                       # first-space split gave "teja Vajjhala")
+    last = last if first != last else ""
+    simple = {"first_name": first, "last_name": last, "email": contact.email or "",
+              "phone": _local_phone(contact.phone or ""), "city": _city(contact.location or ""),
+              "address_line1": getattr(contact, "address_line1", None) or "",
+              "postal_code": getattr(contact, "postal_code", None) or "", "linkedin": contact.linkedin or ""}
     tailored = {(norm(r.employer), r.start, r.end): r for r in resume.roles}
     jobs = []
     for role in sorted(master.roles, key=lambda r: r.start, reverse=True):       # Workday wants every job
@@ -70,7 +88,7 @@ def build_plan(master: MasterResume, resume: TailoredResume, contact, answers: S
         if role.client:
             bullets = [f"Client: {role.client}", *bullets]
         jobs.append(Entry({"title": t.title if t else role.title, "company": role.employer,
-                           "location": contact.location or "", "description": "\n".join(f"• {b}" for b in bullets)},
+                           "location": _city(contact.location or ""), "description": "\n".join(f"• {b}" for b in bullets)},
                           _ym(role.start), _ym(role.end)))
     edu = [Entry({"school": e.institution}, _ym(e.start), _ym(e.end)) for e in master.education]
     return FillPlan({k: v for k, v in simple.items() if v}, jobs, edu,
@@ -88,6 +106,11 @@ class FieldInfo:
     empty: bool
     ancestors: tuple[str, ...] = ()  # data-automation-ids of enclosing elements, nearest first
     label: str = ""                 # visible label text (for --inspect only)
+    name: str = ""                  # the element's name attribute. Live check 2026-12-06 (BMS, wd5): My Information
+                                    # inputs carry NO data-automation-id, only name="legalName--firstName" etc.
+
+    def ids(self) -> set[str]:
+        return {x for x in (self.aid, self.name) if x}
 
 
 def load_fmap(path: str | Path = "workday_fields.yaml") -> dict:
@@ -122,9 +145,9 @@ def plan_fills(fields: list[FieldInfo], plan: FillPlan, fmap: dict, done: set) -
         if f.kind == "password":
             continue
         for k, ids in (fmap.get("simple") or {}).items():
-            if f.aid in ids:
+            if f.ids() & set(ids):
                 take(f, ("simple", k), plan.simple.get(k, ""))
-        if f.kind == "file" and f.aid in (fmap.get("resume_upload") or []) and plan.resume_pdf \
+        if f.kind == "file" and f.ids() & set(fmap.get("resume_upload") or []) and plan.resume_pdf \
                 and ("resume",) not in done:
             out.append((f.index, str(plan.resume_pdf), ("resume",)))
         for section, entries in (("work_experience", plan.jobs), ("education", plan.education)):
@@ -139,7 +162,7 @@ def plan_fills(fields: list[FieldInfo], plan: FillPlan, fmap: dict, done: set) -
                 continue
             e = entries[i]
             for k, ids in (spec.get("fields") or {}).items():
-                if f.aid in ids:
+                if f.ids() & set(ids):
                     take(f, (section, i, k), e.fields.get(k, ""))
             dp = _date_part(f, spec.get("dates") or {}, spec.get("month_ids") or [], spec.get("year_ids") or [])
             if dp:

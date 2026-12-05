@@ -44,6 +44,9 @@ class ContactInfo(BaseModel):
     phone: str | None = Field(default=None, max_length=40)
     linkedin: str | None = Field(default=None, max_length=200)
     github: str | None = Field(default=None, max_length=200)
+    # Workday "My Information" asks for these (seen on a live tenant, 2026-12-06). Never on the resume PDF.
+    address_line1: str | None = Field(default=None, max_length=120)
+    postal_code: str | None = Field(default=None, max_length=12)
 
 
 def load_contact(path: str | Path = "contact.yaml") -> ContactInfo:
