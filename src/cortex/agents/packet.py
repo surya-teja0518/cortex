@@ -37,7 +37,8 @@ class PacketError(RuntimeError):
 
 class ContactInfo(BaseModel):
     """Header of the resume PDF. Kept out of master_resume.yaml on purpose."""
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    # hide_input_in_errors: a typo'd key used to print its VALUE (his home address) in the error (2026-12-06)
+    model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
     name: str = Field(min_length=1, max_length=80)
     location: str | None = Field(default=None, max_length=80)
     email: str | None = Field(default=None, max_length=120)
@@ -46,7 +47,11 @@ class ContactInfo(BaseModel):
     github: str | None = Field(default=None, max_length=200)
     # Workday "My Information" asks for these (seen on a live tenant, 2026-12-06). Never on the resume PDF.
     address_line1: str | None = Field(default=None, max_length=120)
+    address_line2: str | None = Field(default=None, max_length=120)
+    city: str | None = Field(default=None, max_length=80)        # else taken from location ("Hyderabad, India")
+    state: str | None = Field(default=None, max_length=80)
     postal_code: str | None = Field(default=None, max_length=12)
+    country: str | None = Field(default=None, max_length=60)     # else taken from location
 
 
 def load_contact(path: str | Path = "contact.yaml") -> ContactInfo:
