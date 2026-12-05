@@ -415,11 +415,14 @@ def fetch_all(session, cfg: dict, user_id: str, *, client: httpx.Client | None =
                 if ats == "workday":
                     from cortex.sources.workday import fetch_site
                     wcfg = scfg.get("workday") or {}
-                    known = {r.external_id.split(":", 1)[1] for r in index.rows_for("workday", f"{board}:")}
+                    mine = index.rows_for("workday", f"{board}:")
+                    known = {r.external_id.split(":", 1)[1] for r in mine}
+                    need = {r.external_id.split(":", 1)[1] for r in mine
+                            if r.status == "to_apply" and not r.description and (r.batch or "").startswith("ats-")}
                     postings, live, complete = fetch_site(
                         client, board, str(b.get("host", "")).lower(), str(b.get("site", "")),
                         searches=wcfg.get("searches") or ["data engineer India", "database India"], filters=filters,
-                        known=known, today=today, delay=float(wcfg.get("delay_seconds", 4)),
+                        known=known, need_detail=need, today=today, delay=float(wcfg.get("delay_seconds", 4)),
                         max_pages=int(wcfg.get("max_pages", 2)), max_details=int(wcfg.get("max_details", 15)),
                         **({"sleep": wd_sleep} if wd_sleep else {}))
                 else:
