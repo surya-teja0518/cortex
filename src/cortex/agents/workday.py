@@ -73,7 +73,8 @@ def _field(label: str, value: str | None) -> str:
 
 def render_sheet(master: MasterResume, resume: TailoredResume, contact, answers: StandardAnswers | None,
                  *, company: str, title: str) -> str:
-    first, _, last = contact.name.partition(" ")
+    first, _, last = contact.name.strip().rpartition(" ")      # family name = last word (as workday-fill)
+    first, last = (first, last) if first else (last, "")
     out = [f"# Workday copy sheet: {' '.join(company.split())} | {' '.join(title.split())}", "",
            ("Paste each value into the matching Workday field, top to bottom. Review every page yourself before "
             "submitting. CORTEX never submits."), "",

@@ -562,6 +562,17 @@ def cmd_packet(a, uid):
     print(f"job {a.job_id}: packet at {st['packet_path']}  (CORTEX never submits: apply yourself)")
 
 
+def _choice_context(contact, answers, company: str, master):
+    import re as _re
+
+    from cortex.agents.workday_choices import ChoiceContext
+    loc = contact.location or ""
+    country = getattr(contact, "country", None) or (loc.rsplit(",", 1)[-1].strip() if "," in loc else "")
+    m = _re.match(r"\s*\+(\d{1,3})", contact.phone or "")
+    return ChoiceContext(answers, country, m.group(1) if m else "", company or "",
+                         tuple(r.employer for r in master.roles))
+
+
 def cmd_workday_fill(a, uid):
     """Type your details into a Workday application you have open. Never clicks anything, never submits."""
     import json
@@ -605,11 +616,23 @@ def cmd_workday_fill(a, uid):
             return
         print("Log in and open the application in the browser window."
               + ("" if start else " (Paste the Workday apply link into its address bar.)"))
-        print("CORTEX only types into EMPTY fields on Workday pages. It never clicks Next or Submit: review every "
-              "page yourself. Close the browser window when you're done.")
-        st = run(page, plan, load_fmap(a.fields), on_fill=lambda k: print(f"  filled {'/'.join(map(str, k))}"))
-        AuditLog().log("workday_fill", "session", user_id=uid, job_id=a.job_id, filled=st.filled)
-        print(f"done: {st.filled} fields filled. Submit was (and always is) yours.")
+        choices = None
+        if not a.type_only:
+            choices = _choice_context(load_contact(a.contact), load_answers(), job.company, load_master(a.master))
+            print("CORTEX fills EMPTY fields, picks dropdown/radio answers from your contact.yaml / answers.yaml and "
+                  "presses Save and Continue on finished pages. It stops on Review: Submit is yours. It never ticks "
+                  "checkboxes. Close the browser window when you're done.")
+        else:
+            print("CORTEX only types into EMPTY fields. It never clicks anything. Close the browser window when done.")
+
+        def left(step, labels):
+            print(f"  YOUR TURN on '{step or 'this page'}': " + "; ".join(labels[:8]))
+        st = run(page, plan, load_fmap(a.fields), on_fill=lambda k: print(f"  filled {'/'.join(map(str, k))}"),
+                 choices=choices, on_left=left)
+        AuditLog().log("workday_fill", "session", user_id=uid, job_id=a.job_id, filled=st.filled, chosen=st.chosen,
+                       advanced=st.advanced)
+        print(f"done: {st.filled} typed, {st.chosen} picked, {st.advanced} pages continued. "
+              "Submit was (and always is) yours.")
     finally:
         try:
             browser.close()
@@ -759,13 +782,14 @@ def _main(argv=None):
     co.add_argument("--dry-run", action="store_true", help="check and report; change nothing")
     co.add_argument("--limit", type=int, default=None, help="max jobs this run (capped by config max_per_run)")
     co.set_defaults(fn=cmd_check_open)
-    wf = sub.add_parser("workday-fill", help="type your details into an open Workday application (never submits)")
+    wf = sub.add_parser("workday-fill", help="fill an open Workday application up to Review (never submits)")
     wf.add_argument("job_id", type=int)
     wf.add_argument("--url", default=None, help="the Workday apply link (https://<company>.wd*.myworkdayjobs.com/...)")
     wf.add_argument("--inspect", action="store_true", help="print the page's field ids (no values) to fix the map")
     wf.add_argument("--fields", default="workday_fields.yaml")
     wf.add_argument("--master", default="master_resume.yaml")
     wf.add_argument("--contact", default="contact.yaml")
+    wf.add_argument("--type-only", action="store_true", help="old behaviour: type into text fields, click nothing")
     wf.set_defaults(fn=cmd_workday_fill)
     sy = sub.add_parser("sync", help="two-way sync with your Google Sheet tracker (Status column only)")
     sy.add_argument("--dry-run", action="store_true", help="show what would change; write nothing anywhere")
