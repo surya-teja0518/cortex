@@ -120,3 +120,41 @@ def test_inspect_prints_ids_never_values():
     page = FakePage([[F(0, "legalNameSection_firstName", label="First Name", empty=False)]])
     out = "\n".join(inspect(page))
     assert "legalNameSection_firstName" in out and "First Name" in out and "Alex" not in out
+
+
+def test_live_bms_my_information_page_is_filled_by_name_attribute(tmp_path):
+    """Field shapes recorded on Bristol Myers Squibb's live Workday (wd5) on 2026-12-06: the My Information
+    inputs have no data-automation-id at all, only name=... inside formField-<name> containers. The old map
+    (data-automation-id only) filled none of them."""
+    from cortex.agents.packet import ContactInfo
+    contact = ContactInfo(name="Alex Example", location="Hyderabad, India", email="alex@example.com",
+                          phone="+91 98765 43210", address_line1="Flat 1, Example Street", postal_code="500001")
+    p = build_plan(MASTER, TAILORED, contact, None, None)
+
+    def live(i, name, kind="text", empty=True):
+        return FieldInfo(i, "", kind, empty, (f"formField-{name}", "applyFlowMyInfoPage", "applyFlowPage"), "", name)
+    fields = [live(0, "legalName--firstName"), live(1, "legalName--lastName"),
+              live(2, "legalName--firstNameLocal"), live(3, "legalName--lastNameLocal"),
+              live(4, "addressLine1"), live(5, "city"), live(6, "postalCode"), live(7, "phoneNumber"),
+              live(8, "extension"), live(9, "preferredCheck", kind="other"),
+              FieldInfo(10, "searchBox", "text", True, ("monikerSearchBox",), "How Did You Hear About Us?*"),
+              FieldInfo(11, "file-upload-input-ref", "file", True, ("attachments-FileUpload",), "")]
+    got = {i: v for i, v, _ in plan_fills(fields, p, FMAP, set())}
+    assert got == {0: "Alex", 1: "Example", 4: "Flat 1, Example Street", 5: "Hyderabad", 6: "500001",
+                   7: "9876543210"}       # city without country, phone without +91 (Workday has its own code box)
+    assert all(i not in got for i in (2, 3, 8, 9, 10))     # local-script names, extension, checkbox, search box
+    with_pdf = plan(tmp_path)
+    assert (11, str(with_pdf.resume_pdf), ("resume",)) in plan_fills(fields, with_pdf, FMAP, set())
+
+
+def test_family_name_is_the_last_word():
+    from cortex.agents.packet import ContactInfo
+    for name, want in (("Surya Teja Vajjhala", ("Surya Teja", "Vajjhala")), ("Alex Example", ("Alex", "Example")),
+                       ("Madonna", ("Madonna", ""))):
+        p = build_plan(MASTER, TAILORED, ContactInfo(name=name), None, None)
+        assert (p.simple.get("first_name", ""), p.simple.get("last_name", "")) == want
+
+
+def test_missing_address_is_simply_not_filled():
+    p = plan()                                             # example contact has no address / postal code
+    assert "address_line1" not in p.simple and "postal_code" not in p.simple
