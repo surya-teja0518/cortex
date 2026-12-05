@@ -77,7 +77,8 @@ def build_plan(master: MasterResume, resume: TailoredResume, contact, answers: S
     first = first or last                                       # first-space split gave "teja Vajjhala")
     last = last if first != last else ""
     simple = {"first_name": first, "last_name": last, "email": contact.email or "",
-              "phone": _local_phone(contact.phone or ""), "city": _city(contact.location or ""),
+              "phone": _local_phone(contact.phone or ""), "city": getattr(contact, "city", None) or _city(contact.location or ""),
+              "address_line2": getattr(contact, "address_line2", None) or "",
               "address_line1": getattr(contact, "address_line1", None) or "",
               "postal_code": getattr(contact, "postal_code", None) or "", "linkedin": contact.linkedin or ""}
     tailored = {(norm(r.employer), r.start, r.end): r for r in resume.roles}
@@ -194,17 +195,25 @@ class FillStats:
     filled: int = 0
     skipped_non_workday: int = 0
     keys: list[tuple] = field(default_factory=list)
+    chosen: int = 0                 # dropdown / radio / search answers picked
+    advanced: int = 0               # Save and Continue presses (never Submit)
+    left: list[str] = field(default_factory=list)   # required questions left for him (labels)
 
 
 def run(page: Page, plan: FillPlan, fmap: dict, *, poll: float = 1.5, sleep: Callable[[float], None] = time.sleep,
-        max_rounds: int | None = None, on_fill: Callable[[tuple], None] | None = None) -> FillStats:
-    """Fill whatever matching empty fields appear, page after page, until he closes the browser."""
-    st, done, rounds = FillStats(), set(), 0
+        max_rounds: int | None = None, on_fill: Callable[[tuple], None] | None = None,
+        choices=None, on_left: Callable[[str, list[str]], None] | None = None) -> FillStats:
+    """Fill whatever matching empty fields appear, page after page, until he closes the browser.
+    choices: a workday_choices.ChoiceContext to also answer dropdowns / radios / search prompts and press
+    Save and Continue (approved 2026-12-06; never Submit). None = typing only, as before."""
+    from cortex.agents.workday_choices import decide, may_advance
+    st, done, rounds, tried, told, quiet, fails = FillStats(), set(), 0, set(), set(), None, {}
     while page.is_open() and (max_rounds is None or rounds < max_rounds):
         rounds += 1
         if not is_workday(page.url()):
             st.skipped_non_workday += 1
         else:
+            acted = False
             for idx, value, key in plan_fills(page.fields(), plan, fmap, done):
                 if key == ("resume",):
                     page.attach(idx, value)
@@ -213,8 +222,45 @@ def run(page: Page, plan: FillPlan, fmap: dict, *, poll: float = 1.5, sleep: Cal
                 done.add(key)
                 st.filled += 1
                 st.keys.append(key)
+                acted = True
                 if on_fill:
                     on_fill(key)
+            if choices is not None:
+                todo, left = decide(page.controls(), choices, done)
+                # ONE pick per check, then re-read the page: a pick can redraw the form (live demo 2026-12-06:
+                # choosing Country re-rendered it and every other control handle went stale)
+                for d in todo[:1]:
+                    try:
+                        ok = page.choose(d.index, d.kind, d.wanted)
+                    except Exception:  # noqa: BLE001 — page changed under us: try again next check, twice at most
+                        fails[d.key] = fails.get(d.key, 0) + 1
+                        if fails[d.key] < 3:
+                            acted = True
+                            continue
+                        ok = False
+                    done.add(d.key)                       # answered (or given up): a question he changes stays his
+                    acted = True
+                    if ok:
+                        st.chosen += 1
+                        st.keys.append(d.key)
+                        if on_fill:
+                            on_fill(d.key)
+                    else:
+                        left.append(d.key[1])
+                ps = page.state()
+                if left and ps.step not in told:
+                    told.add(ps.step)
+                    st.left.extend(left)
+                    if on_left:
+                        on_left(ps.step, left)
+                # only on a settled page (nothing typed or picked in this AND the previous check, same step:
+                # a half-loaded page must not be skipped), never on Review, never Submit
+                settled = not acted and quiet == ps.step
+                quiet = None if acted else ps.step
+                if settled and may_advance(ps, tried):
+                    tried.add(ps.step)
+                    if page.press_continue():
+                        st.advanced += 1
         sleep(poll)
     return st
 

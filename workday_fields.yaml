@@ -11,6 +11,7 @@ simple:                       # one per page
   email: [email]
   phone: [phone-number, phoneNumber]
   address_line1: [addressSection_addressLine1, addressLine1]
+  address_line2: [addressSection_addressLine2, addressLine2]
   city: [addressSection_city, city]
   postal_code: [addressSection_postalCode, postalCode]
   linkedin: [linkedinQuestion, linkedIn]
