@@ -274,7 +274,11 @@ def test_approval_records_decision_and_waits_for_packet(env, tmp_path):
     assert get_session(env["url"]).get(JobRow, jid).status == "approved"
     assert "Not recorded" in c.post(f"/approvals/{jid}", headers=h, data={"decision": "approve"}).text  # once only
     # it expired before he applied: Expired on the Ready-to-apply card, undo brings it back as approved
-    assert f"/jobs/{jid}/expired" in c.get("/applications").text
+    page = c.get("/applications").text
+    assert f"/jobs/{jid}/expired" in page
+    # 2026-12-05: this card had a bare "I applied" (no channel): 4 careers-site applications counted as 'unknown'
+    assert "I applied: company site" in page and "I applied: Easy Apply" in page
+    assert f'hx-post="/jobs/{jid}/applied" hx-target' not in page          # every applied button says how
     assert "Marked expired" in c.post(f"/jobs/{jid}/expired", headers=h).text
     assert "back to approved" in c.post(f"/jobs/{jid}/undo", headers=h).text
 
