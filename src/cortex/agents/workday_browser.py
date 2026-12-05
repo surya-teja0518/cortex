@@ -15,7 +15,7 @@ _COLLECT = """() => Array.from(document.querySelectorAll('input, textarea')).map
   const usable = kind === 'file' || (visible && !el.disabled && !el.readOnly);
   const label = (el.labels && el.labels[0] ? el.labels[0].innerText : el.getAttribute('aria-label') || '').trim();
   return {i, aid: el.getAttribute('data-automation-id') || '', kind: usable ? kind : 'other',
-          empty: !el.value, anc, label};
+          empty: !el.value, anc, label, name: el.getAttribute('name') || ''};
 })"""
 
 _STILL_EMPTY = "(el) => !el.value"
@@ -44,7 +44,8 @@ class PlaywrightPage:
             raw = p.evaluate(_COLLECT)
         except Exception:  # noqa: BLE001 — page navigating mid-read: just try again next round
             return []
-        return [FieldInfo(r["i"], r["aid"], r["kind"], r["empty"], tuple(r["anc"]), r["label"]) for r in raw]
+        return [FieldInfo(r["i"], r["aid"], r["kind"], r["empty"], tuple(r["anc"]), r["label"], r.get("name", ""))
+                for r in raw]
 
     def _el(self, index: int):
         return self._page().locator("input, textarea").nth(index)
